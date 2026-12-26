@@ -19,7 +19,6 @@ from keystone.core.run import RunContext, current
 from keystone.core.specparts import AdvisorSettings
 from keystone.core.specs import AgentSpec
 from keystone.core.state import REMINDER_NAME, question_at
-from keystone.core.tokens import CHARS_PER_TOKEN
 from keystone.core.tooling import Runtime, messages_of, own_tool
 from keystone.core.views import text_of
 from keystone.models import calls_for
@@ -101,7 +100,8 @@ class Advisor:
         """What it says; empty when all is well, None when it can't be asked."""
         name, models = self.settings.model, self.team.models
         ctx.emit("advisor.asked", model=name, about=about)
-        room = int(await asyncio.to_thread(models.context_tokens, name) * SHARE * CHARS_PER_TOKEN)
+        room = int(await asyncio.to_thread(models.context_tokens, name) * SHARE
+                   * self.team.config_for(self.spec).approx_chars_per_token)
         said = _said(self.team.prompt_for(self.spec), self.tools, _work(messages, room), about)
         model = models.get(name, self.settings.effort)
         calls = calls_for(models, name, self.team.queue, queued=self.team.features_for(self.spec).model_queue)

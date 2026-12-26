@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -13,14 +14,14 @@ from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.types import Command
 
-from keystone.context.config import OVER_TOKENS, OffloadSettings
+from keystone.context.config import ContextConfig, OffloadSettings
 from keystone.context.stubs import preview, result_ids
 from keystone.core.fencing import OPEN
 from keystone.core.holding import fence_outside
 from keystone.core.references import bare, resolve
 from keystone.core.results import Result, Results
 from keystone.core.run import RunContext, current
-from keystone.core.tokens import CHARS_PER_TOKEN, estimate
+from keystone.core.tokens import CHARS_PER_TOKEN, DEFAULT_CONTEXT_TOKENS, estimate
 from keystone.core.tooling import Runtime
 
 BESIDE = 4
@@ -37,10 +38,12 @@ def _parsed(content: str) -> Any:
 
 
 class Offload(AgentMiddleware):
-    """Sets aside tool results over `over_tokens`; the model sees a preview and how to read more."""
+    """Sets aside tool results of more than `most` tokens; the model sees a preview and how to read more."""
 
-    def __init__(self, settings: OffloadSettings | None = None, *, chars_per_token: float = CHARS_PER_TOKEN) -> None:
+    def __init__(self, most: Callable[[], int], settings: OffloadSettings | None = None, *,
+                 chars_per_token: float = CHARS_PER_TOKEN) -> None:
         super().__init__()
+        self.most = most
         self.settings = settings or OffloadSettings()
         self.ratio = chars_per_token
 
@@ -48,7 +51,7 @@ class Offload(AgentMiddleware):
         s = self.settings
         content = message.text
         size = estimate(content, self.ratio)
-        if not s.enabled or message.name in s.exclude_tools or size <= (s.over_tokens or OVER_TOKENS["worker"]):
+        if not s.enabled or message.name in s.exclude_tools or size <= self.most():
             return message
         ids = result_ids(message)
         held = ctx.results.get(ids[0]) if ids else None
@@ -72,7 +75,8 @@ class Offload(AgentMiddleware):
         outcome = await handler(request)
         if not isinstance(outcome, ToolMessage):
             return outcome
-        return self._set_aside(outcome, current(request.runtime))
+        # how large the window is may be asked of a slow server
+        return await asyncio.to_thread(self._set_aside, outcome, current(request.runtime))
 
     def wrap_tool_call(self, request: ToolCallRequest, handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]]
                        ) -> ToolMessage | Command[Any]:
@@ -164,8 +168,12 @@ def read_back_value(rid: str, ctx: RunContext, *, part: str | None = None, rows:
     return value, None
 
 
-def read_back_tool(max_tokens: int = OVER_TOKENS["worker"], chars_per_token: float = CHARS_PER_TOKEN) -> BaseTool:
-    """The `read_back` tool, refusing returns over `max_tokens` with the narrower ways to ask."""
+def _usual() -> int:
+    return ContextConfig().largest_result(DEFAULT_CONTEXT_TOKENS)
+
+
+def read_back_tool(most: Callable[[], int] = _usual, chars_per_token: float = CHARS_PER_TOKEN) -> BaseTool:
+    """The `read_back` tool, refusing returns of more than `most` tokens with the narrower ways to ask."""
 
     async def read_back(id: str, runtime: Runtime, part: str | None = None, rows: str | None = None,
                         search: str | None = None) -> str:
@@ -177,8 +185,9 @@ def read_back_tool(max_tokens: int = OVER_TOKENS["worker"], chars_per_token: flo
             return why_not
         text = json.dumps({"result": id, "part": part, "rows": rows, "search": search, "value": value},
                           ensure_ascii=False, default=str)
-        if estimate(text, chars_per_token) > max_tokens:
-            return (f"read_back_too_large: {id} is {estimate(text, chars_per_token)} tokens (limit {max_tokens}). "
+        size, limit = estimate(text, chars_per_token), await asyncio.to_thread(most)
+        if size > limit:
+            return (f"read_back_too_large: {id} is {size} tokens (limit {limit}). "
                     "Ask for one part, fewer rows (rows='0:50'), or a search.")
         held = _find(bare(id), ctx)
         return fence_outside(text, held) if held is not None else text

@@ -67,6 +67,9 @@ class ModelConfig(Strict):
     cache: CacheFor = Field(default="5m", description=(
         "how long the provider keeps an agent's prompt between calls, where it keeps only what it is asked to "
         "(Claude): `5m`, `1h` (dearer to write; for teams whose lead waits longer than that) or `off`"))
+    context: dict[str, Any] = Field(default_factory=dict, description=(
+        "what of `context:` is different for this model, such as `{budget: {reply_share: 0.3}, "
+        "approx_chars_per_token: 1.5}`"))
     params: dict[str, Any] = Field(default_factory=dict, description="more arguments for the LangChain model")
 
     @property

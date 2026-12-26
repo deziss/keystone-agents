@@ -99,7 +99,7 @@ def middleware_of(team: Builder, spec: AgentSpec, tools: list[BaseTool]) -> list
         stack.append(Router(spec, team.models.get(name, "low"), members_of(spec, team), _calls(team, name, on)))
     stack += _prompt_middleware(team, spec, config, library, clear=on.clear_old_results)
     stack += _model_repair(team, spec, on)
-    stack += _result_middleware(config, on)
+    stack += _result_middleware(team, spec, config, on)
     stack.append(_submit(team, spec, on, tools))
     stack += approval_middleware(spec, tools, library.waits(), rules=team.rules and on.approvals)
     for extra in team.extra_middleware:
@@ -108,7 +108,7 @@ def middleware_of(team: Builder, spec: AgentSpec, tools: list[BaseTool]) -> list
     def inside(own: list[BaseTool]) -> list[Any]:
         """What a sub-agent with these tools has of it. What waits for the person's word waits there too."""
         return [Bounds(spec, team.spending, helper=True), held_back, SameAgain(own), ToolGuard(), *_proves(own),
-                *_model_repair(team, spec, on), *_result_middleware(config, on),
+                *_model_repair(team, spec, on), *_result_middleware(team, spec, config, on),
                 *approval_middleware(spec, own, library.waits(), rules=team.rules and on.approvals),
                 *_model_call(team, spec, on)]
 
@@ -207,8 +207,8 @@ def _model_call(team: Builder, spec: AgentSpec, on: Features) -> list[Any]:
             ModelCallMiddleware(_calls(team, spec.model, on))]
 
 
-def _result_middleware(config: ContextConfig, on: Features) -> list[Any]:
-    aside = [Offload(config.offload, chars_per_token=config.approx_chars_per_token)] \
+def _result_middleware(team: Builder, spec: AgentSpec, config: ContextConfig, on: Features) -> list[Any]:
+    aside = [Offload(team.largest_result(spec), config.offload, chars_per_token=config.approx_chars_per_token)] \
         if config.offload.enabled and on.offload else []
     return [*aside, ResultCapture()]
 

@@ -47,6 +47,7 @@ from keystone.core.together import Together
 from keystone.mcp.client import McpClient
 from keystone.memory import Memory
 from keystone.models import (
+    ConfiguredModels,
     ModelProvider,
     ModelQueue,
 )
@@ -137,8 +138,18 @@ class Builder:
             self._at.clear()
 
     def config_for(self, spec: AgentSpec) -> ContextConfig:
+        """`context:` as it holds for this agent: the project's, its model's over it and its own over both."""
         kind: Kind = "orchestrator" if isinstance(spec, OrchestratorSpec) else "worker"
-        return self.context.merged(spec.context).for_kind(kind)
+        model = self.models.config(spec.model) if isinstance(self.models, ConfiguredModels) else None
+        config = self.context.merged(model.context).merged(spec.context) if model else self.context.merged(spec.context)
+        if model is not None and model.max_tokens and config.budget.reply_tokens is None:
+            config = config.merged({"budget": {"reply_tokens": model.max_tokens}})
+        return config.for_kind(kind)
+
+    def largest_result(self, spec: AgentSpec) -> Callable[[], int]:
+        """The tokens of the largest result this agent is shown whole, in the window of its model."""
+        config = self.config_for(spec)
+        return lambda: config.largest_result(self.models.context_tokens(spec.model))
 
     def features_for(self, spec: AgentSpec) -> Features:
         """The app's switches with the agent's own on top (an app-level off stays off)."""

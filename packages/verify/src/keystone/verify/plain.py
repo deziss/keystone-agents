@@ -18,20 +18,14 @@ NOTHING = "Your last message has no text, so nobody can read an answer. Write th
 REFUSED = "Not accepted yet. The reader sees neither this message nor what you wrote before"
 """How such a message opens. A model now and then copies it into its next answer: from there on nothing is meant for a
 reader."""
-AGAIN = (REFUSED + ": write the whole {target} "
-         "again, beginning with the {target} itself and without a word on what you changed. Put this right:\n"
-         "{problems}")
-_REMARK = re.compile(
-    r"\s*(?:(?:sorry|apologies|understood|sure|okay|ok|right)\b[^.!:\n]{0,40}[.!,:]\s+)?"
-    r"(?:(?:I|I've|I’ve|we|we've|we’ve)\s+(?:have\s+)?(?:now\s+)?(?:corrected|fixed|updated|revised|rewritten|rewrote|"
-    r"adjusted|removed|replaced)\b|(?:here\s+is|here's|here’s|this\s+is|below\s+is)\s+(?:the|my|an?)\s+"
-    r"(?:corrected|fixed|updated|revised|rewritten)\b)[^\n]*?(?:[.!:](?=\s)|\n)\s*(?:-{3,}\s*\n)?\s*", re.IGNORECASE)
+AGAIN = (REFUSED + ": write the whole {target} again between <{target}> and </{target}>. Only what stands between them "
+         "is shown to the reader. Put this right:\n{problems}")
 
 
-def without_remark(text: str) -> str:
-    """An answer written again without a first sentence on what was corrected, which means nothing to its reader."""
-    found = _REMARK.match(text)
-    return text[found.end():] if found and text[found.end():].strip() else text
+def between(text: str, target: str) -> str:
+    """What was written again, without what was said around it to whoever sent it back."""
+    found = re.search(rf"<{target}>(.*?)(?:</{target}>|\Z)", text, re.DOTALL)
+    return found[1].strip() if found and found[1].strip() else text
 
 
 class PlainText(SubmitMiddleware):
@@ -54,7 +48,7 @@ class PlainText(SubmitMiddleware):
                         "keystone_nudges": asked + 1, "jump_to": "model"}
             text = (state.get(DRAFT) or {}).get("summary", "")
         elif state.get(DRAFT):
-            text = without_remark(text)
+            text = between(text, self.target)
         judged = await self._judged(Answer(summary=text), state, ctx)
         if judged.sent_back:
             refused = judged.verdict.refused

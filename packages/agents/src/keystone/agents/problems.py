@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
+from pydantic import ValidationError
+
 from keystone.agents.code import code_problems
 from keystone.agents.elsewhere import remote_problems
 from keystone.agents.library import library_problems
@@ -18,10 +20,13 @@ from keystone.agents.spending import spending_problems
 from keystone.agents.toolroom import crowded_agents
 from keystone.agents.toolset import FEATURE_TOOLS
 from keystone.agents.walls import wall_problems
+from keystone.context.config import ContextConfig
 from keystone.core.check import Known, Locate, check_agents
 from keystone.core.errors import Location, Problem
 from keystone.core.specs import AgentSpec
+from keystone.core.tooling import field_problems
 from keystone.mcp.problems import mcp_problems
+from keystone.models import ConfiguredModels
 from keystone.rag import knowledge_problems
 from keystone.tools import (
     TOOLS,
@@ -48,7 +53,7 @@ def agent_problems(ks: Keystone, agents: Mapping[str, AgentSpec], locate: Locate
     found += mcp_problems(agents, ks.mcp)
     found += request_problems(agents, ks.pack, ks.features)
     found += spending_problems(agents, ks.spending, getattr(ks.models, "default", None), _tool_models(ks))
-    found += _memory_problems(ks, agents) + remote_problems(ks, agents, locate)
+    found += _memory_problems(ks, agents) + remote_problems(ks, agents, locate) + _context_problems(ks, agents)
     return found + library_problems(agents, ks.pack, ks.builder.root) + crowded_agents(ks.builder, agents)
 
 
@@ -64,6 +69,22 @@ def _tool_models(ks: Keystone) -> list[str]:
     own = (ks.data_tasks.config.data_task.model, ks.artifacts.config.model,
            ks.attachments.config.pictures.model)
     return [name for name in own if name]
+
+
+def _context_problems(ks: Keystone, agents: Mapping[str, AgentSpec]) -> list[Problem]:
+    """What doesn't fit `context:` in what a model or an agent has different in it."""
+    models = ks.models if isinstance(ks.models, ConfiguredModels) else None
+    own = {f"models.{name}": config.context for name in models.names() if (config := models.config(name))} \
+        if models else {}
+    own |= {f"agents.{name}": spec.context for name, spec in agents.items() if spec.context}
+    found: list[Problem] = []
+    for path, settings in own.items():
+        try:
+            ContextConfig.model_validate(settings)
+        except ValidationError as exc:
+            found += [Problem(code="context.not_valid", message=f"{path}.context.{place}: {why}",
+                              location=Location(path=f"{path}.context")) for place, why in field_problems(exc)]
+    return found
 
 
 def _memory_problems(ks: Keystone, agents: Mapping[str, AgentSpec]) -> list[Problem]:

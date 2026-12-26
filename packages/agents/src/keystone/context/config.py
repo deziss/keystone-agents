@@ -1,5 +1,6 @@
-"""`context:` in keystone.yaml and per agent: the budget, set-aside, earlier-question and glossary knobs. Defaults
-differ by agent kind; an agent's own `context:` overrides the project's."""
+"""`context:` in keystone.yaml, per model and per agent: the budget, set-aside, earlier-question and glossary knobs.
+Defaults differ by agent kind. A model's own `context:` lies over the project's, and an agent's over both. Sizes are
+shares of the model's window, so that they fit a small one as well as a large one."""
 
 from __future__ import annotations
 
@@ -14,15 +15,18 @@ from keystone.core.tokens import CHARS_PER_TOKEN
 from keystone.core.views import SMALL_ROWS
 
 Kind = Literal["worker", "orchestrator"]
-OVER_TOKENS: dict[Kind, int] = {"worker": 12_000, "orchestrator": 25_000}
-"""The largest result an agent is shown whole, where `offload.over_tokens` is left open."""
+RESULT_SHARE: dict[Kind, float] = {"worker": 0.12, "orchestrator": 0.25}
+"""Of a prompt's room, the largest result an agent is shown whole, where `offload.share` is left open."""
 TERMS_TOLD: dict[Kind, int] = {"worker": 12, "orchestrator": 16}
 """Glossary terms that go with a question, where `glossary.top_k` is left open."""
 
 
 class BudgetSettings(Strict):
     enabled: bool = Field(default=True, description="clear old results when a prompt fills up")
-    reply_tokens: int = Field(32_768, gt=0, description="room kept for the reply; the prompt gets the rest")
+    reply_share: float = Field(0.25, gt=0, lt=1, description="of the window, room kept for the reply; the prompt gets "
+                                                             "the rest")
+    reply_tokens: int | None = Field(default=None, gt=0, description=(
+        "the same as a number of tokens (default: the model's `max_tokens`, else `reply_share`)"))
     prompt_tokens: int = Field(157_286, gt=0, description="the most a prompt takes, however large the window: "
                                                           "answers get worse as a prompt grows")
     low_water_share: float = Field(2 / 3, gt=0, le=1, description="one event clears down to this share of the room")
@@ -40,6 +44,13 @@ class BudgetSettings(Strict):
     reminder: bool | None = Field(default=None, description=(
         "say what is still held once results were cleared (default: orchestrators)"))
 
+    def room(self, window: int, fixed: int = 0) -> int:
+        """The tokens a prompt may take in this window. In one too small for that, the reply and the results share what
+        the prompt's `fixed` part (instructions, tools, the question) leaves: split without it, long instructions took
+        the prompt's whole half and each result was cleared before it was read."""
+        reply = self.reply_tokens or int(window * self.reply_share)
+        return min(self.prompt_tokens, max(window - reply, (window + fixed) // 2))
+
 
 class EarlierSettings(Strict):
     enabled: bool = Field(default=True, description="carry earlier questions as their answers, without the work")
@@ -52,8 +63,9 @@ class EarlierSettings(Strict):
 
 class OffloadSettings(Strict):
     enabled: bool = Field(default=True, description="set a large result aside and show a preview; `read_back` opens it")
-    over_tokens: int | None = Field(default=None, description=(
-        "larger ones are set aside (default: 25000 for an orchestrator, 12000 for a worker)"))
+    share: float | None = Field(default=None, gt=0, le=1, description=(
+        "of a prompt's room, the largest result shown whole (default: 0.25 for an orchestrator, 0.12 for a worker)"))
+    over_tokens: int | None = Field(default=None, gt=0, description="the same as a number of tokens")
     list_rows: int = Field(default=3, description="rows of each list the preview shows")
     text_chars: int = Field(default=400, description="characters of each text it shows")
     depth: int = Field(default=4, description="levels it goes into")
@@ -114,12 +126,17 @@ class ContextConfig(Strict):
             "reminder": self.budget.reminder if self.budget.reminder is not None else orchestrator,
         })
         offload = self.offload.model_copy(update={
-            "over_tokens": self.offload.over_tokens or OVER_TOKENS[kind]})
+            "share": self.offload.share or RESULT_SHARE[kind]})
         glossary = self.glossary.model_copy(update={"top_k": self.glossary.top_k or TERMS_TOLD[kind]})
         return self.model_copy(update={"budget": budget, "offload": offload, "glossary": glossary})
 
+    def largest_result(self, window: int) -> int:
+        """The tokens of the largest result that is shown whole in this window."""
+        share = self.offload.share or RESULT_SHARE["worker"]
+        return self.offload.over_tokens or int(self.budget.room(window) * share)
+
     def merged(self, overrides: dict[str, Any] | None) -> ContextConfig:
-        """This config with an agent's `context:` mapping laid over it."""
+        """This config with the `context:` mapping of a model or an agent laid over it."""
         if not overrides:
             return self
         return ContextConfig.model_validate(deep_merge(self.model_dump(exclude_unset=True), overrides))

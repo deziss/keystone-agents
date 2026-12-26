@@ -386,8 +386,9 @@ async def test_a_job_that_is_only_proposed_is_not_paused() -> None:
         assert "“Daily letters” does not run yet" in shown(office.front.seen[-1])
 
 
-@pytest.mark.parametrize("yes", [True, False])
-async def test_a_job_changes_on_the_persons_yes(yes: bool) -> None:
+@pytest.mark.parametrize(("says", "yes"), [("Yes", True), ("ok.", True), ("No", False), ("ok wait, wrong job", False),
+                                           ("Sure, once the letters are back", False)])
+async def test_a_job_changes_on_the_persons_yes(says: str, yes: bool) -> None:
     front = [call("change_work", changes=[{"name": "letters", "change": "change", "at": ["09:00"],
                                            "depth": "thorough"}]), "As you say."]
     async with Office(front, more=HANDS, depth=STEPS).open() as office:
@@ -396,7 +397,7 @@ async def test_a_job_changes_on_the_persons_yes(yes: bool) -> None:
         await office.ask("Make the letters nine o'clock, and look deeper")
         asked = (await office.get("/threads/talk/messages"))["waiting"][0]
         assert asked["value"]["question"] == "Change “Weekly letters” to: at 09:00, thorough work?"
-        await office.answer("Yes" if yes else "No")
+        await office.answer(says)
         runs = (await office.get(f"/standing/{made['id']}"))["runs"]
         assert runs == ("every Sunday at 09:00 (UTC), thorough work" if yes else "every Sunday at 08:00 (UTC)")
 

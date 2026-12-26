@@ -77,11 +77,8 @@ def apply_clearings(messages: Sequence[AnyMessage], clearings: Sequence[Clearing
 
 
 def marks(window: int, settings: BudgetSettings, fixed: int = 0) -> tuple[int, int]:
-    """The tokens a prompt may take in this window, and what a clearing event brings it down to. The reply's room is
-    an amount, not a share. In a window too small for that, the reply and the results share what the prompt's `fixed`
-    part (instructions, tools, the question) leaves: split without it, long instructions took the prompt's whole half
-    and each result was cleared before it was read."""
-    trigger = min(settings.prompt_tokens, max(window - settings.reply_tokens, (window + fixed) // 2))
+    """The tokens a prompt may take in this window, and what a clearing event brings it down to."""
+    trigger = settings.room(window, fixed)
     low = max(int(trigger * settings.low_water_share), int(fixed + settings.room_share * max(0, trigger - fixed)))
     return trigger, low
 

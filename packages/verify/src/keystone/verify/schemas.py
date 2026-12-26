@@ -206,6 +206,13 @@ class Answer(Strict):
     not_covered: list[str] = Field(default_factory=list, description=(
         "What was asked and could not be answered, and why. Not what else could have been looked at"))
 
+    @field_validator("compared")
+    @classmethod
+    def _is_a_table(cls, rows: list[list[str]]) -> list[list[str]]:
+        if rows and (len(rows) < 2 or max(map(len, rows)) < 2):
+            raise ValueError("no table: give a list of rows, each a list of all its cells, the first with the headings")
+        return rows
+
 
 def _not_shown(annotation: Any) -> bool:
     """Whether a field's type says that no reader sees its words: a choice from a set, a name or a reference, alone, in

@@ -30,11 +30,18 @@ def desk(script: list[Any], *, in_text: bool = True, tools: Any = ()) -> tuple[K
 
 
 @pytest.mark.parametrize("remark", [
-    "I have corrected the references as asked.", "Here is the corrected report:",
-    "Understood. I've now fixed the figures:\n\n---"])
+    "I have corrected the references as asked.", "Voilà le rapport corrigé :", ""])
 async def test_a_remark_to_the_checker_is_not_read(remark: str) -> None:
-    keystone, _ = desk(["Harbour lent {p9.total} books.", f"{remark}\n\nHarbour lent most of the books."])
+    keystone, model = desk(["Harbour lent {p9.total} books.",
+                            f"{remark}\n\n<report>\nHarbour lent most of the books.\n</report>"])
     assert (await keystone.ask("Which branch lent most?")).text.startswith("Harbour lent most of the books.")
+    assert "between <report> and </report>" in str(model.seen[-1][-1].text)
+
+
+async def test_nothing_is_taken_from_an_answer_written_again() -> None:
+    said = "We have replaced the pump at Hill. It runs again."
+    keystone, _ = desk(["Hill lent {p9.total} books.", said])
+    assert (await keystone.ask("How is the pump?")).text.startswith(said)
 
 
 async def test_a_first_answer_may_speak_of_what_was_corrected() -> None:

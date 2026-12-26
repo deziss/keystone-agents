@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from keystone.agents import Keystone
 from keystone.artifacts.material import Material
@@ -97,6 +98,24 @@ def test_a_short_list_and_a_table_of_ones_own_stand_among_the_words() -> None:
     shown = render_object(Answer(summary="Ash.", tables=[TableRef(ref="{p2.rows}")]),
                           ctx.results).data["tables"]
     assert shown[0]["in_chat"], "a list that is the only one stands there too"
+
+
+@pytest.mark.parametrize("rows", [[["Tree"], ["Cost"], ["Shade"]], [["Tree", "Cost"]]])
+def test_what_is_no_table_is_sent_back(rows: list[list[str]]) -> None:
+    with pytest.raises(ValidationError, match="each a list of all its cells"):
+        Answer(summary="Ash wins.", compared=rows)
+
+
+def test_a_table_that_was_written_twice_is_shown_once() -> None:
+    ctx = RunContext()
+    hold(ctx, {"cost": 5})
+    other = "| Shade | |\n|---|---|\n| Ash | much |"
+    typed = "| Tree | Price |\n|---|---|\n| Ash | {p1.cost} |\n| Elm | 7 |"
+    said = render_object(Answer(summary=f"Ash wins.\n\n{typed}\n\n{other}", compared=[
+        ["Tree", "Cost"], ["Ash", "{p1.cost}"], ["Elm", "7"]]), ctx.results)
+    assert said.text.count("| Elm |") == 1
+    assert "Price" not in said.text
+    assert other in said.text
 
 
 DOT = '<svg viewBox="0 0 680 200"><circle cx="9" cy="9" r="4" fill="url(#g)"/><text x="9" y="9">{p1.n}</text></svg>'

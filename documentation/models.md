@@ -29,6 +29,29 @@ Each part has its own address, so they may run on one machine or on three. Witho
 
 You can give agents different models: name several under `models:` and set `model:` where an agent should have another than `default_model`.
 
+## Limits that fit the model
+
+Models differ in how much they read at once and in how long a reply may be. The sizes keystone works with are shares of the model's own window, and each model may have others:
+
+```yaml
+models:
+  main:
+    model: qwen3.8-flash-next
+    base_url: http://localhost:8000/v1
+    context_tokens: 131072          # what it reads at once; left out: the server is asked
+    max_tokens: 8192                # its longest reply; this much room is kept for it
+  small:
+    model: a-small-model
+    base_url: http://localhost:8001/v1
+    context_tokens: 32768
+    context:                        # anything of `context:` that is different for this model
+      approx_chars_per_token: 1.5   # fewer characters a token, as in Chinese or Japanese
+      budget: {reply_share: 0.3}    # of the window, kept free for the reply (0.25)
+      offload: {share: 0.1}         # of the prompt's room, the largest result shown whole (lead 0.25, worker 0.12)
+```
+
+A `context:` of the project holds for all models, a model's own lies over it, and an agent's own over both. When a server doesn't say how much its model reads, 32,768 tokens are assumed and the log says so: set `context_tokens`.
+
 ## The speech models
 
 We use Qwen for both. `provider: qwen` is written for Qwen3-ASR and Qwen3-TTS on vLLM; `provider: openai` speaks to any server with OpenAI's speech routes. The times in [Live calls](live-calls.md#how-soon) were measured with these two on 2026-12-23. The latest calls, on 2026-12-26, heard with Qwen3-ASR and spoke with a stand-in, because no Qwen3-TTS was running for us that day.

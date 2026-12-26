@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
 from dataclasses import dataclass, field
@@ -33,6 +34,8 @@ from keystone.core.specs import AgentSpec, GraphSpec, MemberRef, OrchestratorSpe
 from keystone.core.state import ASKED_BEFORE, ASKED_BY_AGENT, FINAL, MOST_STEPS, NEED, REMOVED, SETTLED
 from keystone.core.tooling import Runtime, messages_of, with_runtime
 from keystone.verify.render import qualify_data
+
+log = logging.getLogger("keystone.agents")
 
 
 class Team(Protocol):
@@ -222,6 +225,7 @@ async def call_member(ctx: RunContext, team: Team, parent: OrchestratorSpec, mem
         outcome = CallOutcome(call_id, member, "waiting")
         raise
     except Exception as exc:
+        log.warning("%s failed at its work", member, exc_info=True)
         outcome = CallOutcome(call_id, member, "failed", error=described(exc), **again)
     finally:
         ctx.running_calls.pop(child.frame.call_id, None)

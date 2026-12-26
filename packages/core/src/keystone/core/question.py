@@ -16,7 +16,8 @@ from keystone.core.run import RunContext
 from keystone.core.words import phrase
 
 YES = phrase("yes, y, ok, okay, sure")
-"""What a person may write for yes. A project's own words for it count besides these."""
+"""What a person may write for yes, and nothing else with it: "ok wait, wrong person" is no yes. A project's own words
+for it count besides these."""
 YES_SAID, NO_SAID = phrase("Yes"), phrase("No")
 _NO = ("no", "n", "no thanks", "no thank you", "don't", "not now", "nope")
 GO_ON, DONT = phrase("Go on"), phrase("Don't")
@@ -85,16 +86,16 @@ def wait_for(payload: dict[str, Any]) -> str:
 
 def agreed(ctx: RunContext, question: str, yes: str, no: str, *, themselves: bool = False,
            about: Mapping[str, Any] | None = None) -> tuple[bool, str]:
-    """Whether the person says yes, and what they said. `yes` and `no` are phrases, shown in the project's own words;
-    who picks one said it in ours. `themselves`: see `for_themselves`; `about`: see `asked`."""
+    """Whether the person says yes, and what they said. Only the option itself is a yes, or a word for it that stands
+    alone: whatever else they write is for the agent to read. `yes` and `no` are phrases, shown in the project's own
+    words; who picks one said it in ours. `themselves`: see `for_themselves`; `about`: see `asked`."""
     _one_yes(ctx)
     own = {ctx.display.say(text): text for text in (yes, no)}
     payload = asked(ctx, question, list(own), about=about)
     said = wait_for(for_themselves(payload) if themselves else payload).strip()
     ctx.services.pop(ASKS_NOW, None)
     said = next((text for shown, text in own.items() if said.casefold() == shown.casefold()), said)
-    first = said.split(maxsplit=1)[0].strip(",.!").casefold() if said else ""
-    return said.casefold() == yes.casefold() or first in _yes(ctx), said
+    return said.casefold() == yes.casefold() or said.casefold().strip(" ,.!") in _yes(ctx), said
 
 
 def without_yes(said: str, no: str) -> str:

@@ -20,7 +20,7 @@ from keystone.agents.slow import slow_among, wait_tool
 from keystone.agents.workflow import phases_tool
 from keystone.artifacts import ARTIFACT_TOOLS, make_artifact_tool
 from keystone.artifacts.tool import NAME as MAKE_ARTIFACT
-from keystone.context import recall_tool
+from keystone.context import read_back_tool, recall_tool
 from keystone.core.specs import AgentSpec, OrchestratorSpec
 from keystone.rag import KNOWLEDGE_TOOLS, read_document_tool, readable, search_docs_tool
 from keystone.rag.reading import NAME as READ_DOCUMENT
@@ -120,7 +120,10 @@ def _made(team: Builder, spec: AgentSpec, wanted: set[str]) -> dict[str, BaseToo
             made[SEARCH_DOCS] = search_docs_tool(team.knowledge, spec.knowledge, opened)
         if opened:
             made[READ_DOCUMENT] = read_document_tool(team.knowledge, opened)
-    if (recall := team.config_for(spec).recall).enabled:
+    config = team.config_for(spec)
+    made["read_back"] = with_meta(read_back_tool(team.largest_result(spec), config.approx_chars_per_token),
+                                  kind="keystone")
+    if (recall := config.recall).enabled:
         made["recall"] = with_meta(recall_tool(recall), kind="keystone")
     return made
 

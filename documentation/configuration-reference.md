@@ -363,6 +363,7 @@ By name. One named model. `provider` is any `init_chat_model` provider (openai, 
 | `<name>.price.stored` | number |  | of those, a million written into its cache, where the provider bills that apart (default: as read) |
 | `<name>.price.written` | number | required | a million tokens of what it writes, its reasoning among them |
 | `<name>.cache` | `5m` · `1h` · `off` | `5m` | how long the provider keeps an agent's prompt between calls, where it keeps only what it is asked to (Claude): `5m`, `1h` (dearer to write; for teams whose lead waits longer than that) or `off` |
+| `<name>.context` | map |  | what of `context:` is different for this model, such as `{budget: {reply_share: 0.3}, approx_chars_per_token: 1.5}` |
 | `<name>.params` | map |  | more arguments for the LangChain model |
 
 ## mcp
@@ -745,7 +746,8 @@ How agents learn from their mistakes: `keystone improve`.
 | `approx_chars_per_token` | number | `2.5` | characters taken as one token when no server counts |
 | `budget` | settings |  | room for a prompt, and what is cleared from it |
 | `budget.enabled` | true · false | `true` | clear old results when a prompt fills up |
-| `budget.reply_tokens` | whole number | `32768` | room kept for the reply; the prompt gets the rest |
+| `budget.reply_share` | number | `0.25` | of the window, room kept for the reply; the prompt gets the rest |
+| `budget.reply_tokens` | whole number |  | the same as a number of tokens (default: the model's `max_tokens`, else `reply_share`) |
 | `budget.prompt_tokens` | whole number | `157286` | the most a prompt takes, however large the window: answers get worse as a prompt grows |
 | `budget.low_water_share` | number | `0.6667` | one event clears down to this share of the room |
 | `budget.room_share` | number | `0.5` | of the room above what can't be cleared, what an event leaves to the question's results at least |
@@ -764,7 +766,8 @@ How agents learn from their mistakes: `keystone improve`.
 | `earlier.keep_tools` | list of text | `["ask_user"]` | tools whose questions and replies are kept with the answer |
 | `offload` | settings |  | large results set aside |
 | `offload.enabled` | true · false | `true` | set a large result aside and show a preview; `read_back` opens it |
-| `offload.over_tokens` | whole number |  | larger ones are set aside (default: 25000 for an orchestrator, 12000 for a worker) |
+| `offload.share` | number |  | of a prompt's room, the largest result shown whole (default: 0.25 for an orchestrator, 0.12 for a worker) |
+| `offload.over_tokens` | whole number |  | the same as a number of tokens |
 | `offload.list_rows` | whole number | `3` | rows of each list the preview shows |
 | `offload.text_chars` | whole number | `400` | characters of each text it shows |
 | `offload.depth` | whole number | `4` | levels it goes into |

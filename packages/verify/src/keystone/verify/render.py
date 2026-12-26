@@ -68,6 +68,17 @@ def written(rows: list[list[str]]) -> str:
     return "\n".join([lines[0], "|" + "---|" * wide, *lines[1:]])
 
 
+def _without(table: list[list[str]], text: str) -> str:
+    """A text without the same table, where somebody wrote it there as well."""
+    first = [in_cell(row[0]) for row in table[1:] if row]
+
+    def kept(found: re.Match[str]) -> str:
+        rows = [line.strip().strip("|").split("|")[0].strip() for line in found[0].strip().splitlines()]
+        return "" if first and rows[2:] == first else found[0]
+
+    return re.sub(r"(?:^[ \t]*\|.*(?:\n|\Z))+", kept, text, flags=re.MULTILINE).strip()
+
+
 def table_markdown(table: TableRef, results: Results, display: Display, labels: Labels | None = None,
                    here: bool = False) -> tuple[str, list[dict[str, Any]]]:
     """A held list as a table, with the pack's headings and names for codes, and its rows as shown. `here`: it stands
@@ -179,9 +190,9 @@ def _figures(figs: list[Figure], above: Iterable[str], text: Any, parts: list[st
 
 
 def _answer(obj: Answer, tables: Any, text: Any, parts: list[str], display: Display) -> dict[str, Any]:
-    data: dict[str, Any] = {"summary": text(obj.summary)}
+    data: dict[str, Any] = {"compared": [[text(cell) for cell in row] for row in obj.compared]}
+    data["summary"] = _without(data["compared"], text(obj.summary))
     first, _, rest = data["summary"].partition("\n\n")
-    data["compared"] = [[text(cell) for cell in row] for row in obj.compared]
     parts += [first, written(data["compared"]), rest]
     if obj.key_figures:
         data["key_figures"] = _figures(obj.key_figures, [obj.summary], text, parts)

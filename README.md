@@ -67,7 +67,7 @@ Teams of agents and checked answers are the core. Most of the rest is off until 
 | **[Bots](documentation/own-agents.md)** | People describe one in their own words and it is there, with a chat, tools and memory of its own. Bots work by themselves, ask each other and share group chats |
 | **[Personal assistant](documentation/assistant.md)** | One lasting chat that gets things done: it works in the background, hands work to other agents, and comes back with the result |
 | **[Scheduled work](documentation/standing-agents.md)** | "Every Friday at four, tell me where each trip stands." Runs at set times, or when a figure, a list or a mailbox changes, and tells you only when there is something to tell |
-| **[Coding agent](documentation/sandboxes.md)** | Writes Python for what no tool covers and runs it in a container without a network. Agents can also have [file and shell tools](documentation/configuration-reference.md) in a sandbox |
+| **[Coding agent](documentation/sandboxes.md)** | Writes Python for what no tool covers and runs it in a container without a network. When a sandbox fails, the work goes on in another. Agents can also have [file and shell tools](documentation/configuration-reference.md) in a sandbox |
 | **[Browser and computer use](documentation/computer.md)** | An agent gets its own browser, terminal and screen. You can watch it live, take over and hand it back |
 | **[Voice agents](documentation/voice.md)** | Spoken questions, answers read aloud, and [live calls](documentation/live-calls.md) you can interrupt |
 | **[Deep research](documentation/research.md)** | Several rounds over the web, your documents or your own tools, with each finding traced to its source |
