@@ -1,5 +1,6 @@
 """What an editor may name in an agent, told by the server."""
 
+import asyncio
 import sys
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,7 @@ from keystone.agents import Keystone
 from keystone.core.specs import Orchestrator, Worker
 from keystone.core.tooling import with_meta
 from keystone.models.scripted import ScriptedChatModel
-from keystone.server import create_app
+from keystone.server import create_app, parts
 from keystone.server.config import ServerConfig
 from keystone.testing.serving import running
 
@@ -57,6 +58,25 @@ async def read(keystone: Keystone, headers: dict[str, str], **config: Any) -> ht
     async with running(create_app(keystone, ServerConfig(**config))) as url, \
             httpx.AsyncClient(base_url=url, headers=headers, timeout=30) as http:
         return await http.get("/agents/parts")
+
+
+async def test_the_tools_are_built_once_until_another_is_defined(tmp_path: Path, monkeypatch: Any) -> None:
+    keystone = project(tmp_path)
+    built: list[int] = []
+
+    def build(k: Keystone) -> list[dict[str, Any]]:
+        built.append(1)
+        return [{"name": name} for name in k.builder.defined_tools]
+
+    monkeypatch.setattr(parts, "_tools", build)
+    async with running(create_app(keystone, ServerConfig(agent_editors=["keeper"]))) as url, \
+            httpx.AsyncClient(base_url=url, headers=EDITOR, timeout=30) as http:
+        answers = await asyncio.gather(*(http.get("/agents/parts") for _ in range(3)))
+        assert len(built) == 1
+        assert all(a.raise_for_status() for a in answers)
+        keystone.builder.defined_tools["later"] = send_mail
+        assert {"name": "later"} in (await http.get("/agents/parts")).json()["tools"]
+    assert len(built) == 2
 
 
 async def test_an_editor_is_told_all_that_a_draft_may_name(tmp_path: Path) -> None:
