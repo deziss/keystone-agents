@@ -953,6 +953,7 @@ By name. What is different for the agent that is asked and for its whole team.
 | `cors_origins` | list of text |  | web origins that may call it from a browser; `*` is any, which then can't send the person's cookies |
 | `feature_roles` | map |  | feature id → roles that may use it (any one is enough); unlisted: all |
 | `agent_editors` | list of text |  | roles that may read, change and roll back agents while the server runs (none: nobody may) |
+| `mcp_editors` | list of text |  | roles that may add, change and remove MCP servers while the server runs, and so say which addresses it calls and with which secrets (none: nobody may). The same on every server that shares the database |
 | `max_request_bytes` | whole number |  | size of one request (default: room for the largest file a chat may take) |
 | `max_question_chars` | whole number | `20000` | length of one question; a longer one is refused, never cut |
 | `title_model` | text |  | the model that names chats, from their first questions (default: the default model); `off`: a chat is called by its first question |

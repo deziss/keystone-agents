@@ -171,7 +171,7 @@ class Keystone(Asking, Editing):
         self.on_forget: list[Callable[[str], Awaitable[None]]] = [self.spending.forget_chat, self.rules.forget_chat]
         """Called with a stored chat that is deleted."""
         self.on_run = [self.rules.note, self.spending.note]
-        self.on_end = [self.spending.ended]
+        self.on_end, self.follows = [self.spending.ended], []
         self.on_close: list[Callable[[], Awaitable[None]]] = []
         """Called as this Keystone closes, before it lets go of the database."""
         self.requests = Requests(self.pack, self.display, as_settings(RequestsConfig, requests), self.open)
@@ -296,7 +296,8 @@ class Keystone(Asking, Editing):
         """List the MCP tools these versions of the agents name, and meet those of them that are elsewhere. One that
         doesn't answer keeps nobody from working."""
         changed = await self.mcp.prepare([s.mcp for s in team.agents.values() if s.mcp], refresh=refresh)
-        if (self.features.a2a and await meet(team.agents)) or changed:
+        if (self.features.a2a and await meet(team.agents)) or changed or team.mcp_version != self.mcp.version:
+            team.mcp_version = self.mcp.version
             team.forget()
 
     async def open(self) -> None:

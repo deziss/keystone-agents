@@ -5,7 +5,7 @@ began with."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 
 from keystone.agents.build import Builder
@@ -39,6 +39,8 @@ class Editing:
     builder: Builder
     registry: SpecRegistry
     mcp: McpClient
+    follows: list[Callable[[], Awaitable[bool]]]
+    """Each asked before a question whether something beside the agents was changed that they are made with."""
 
     async def open(self) -> None:
         raise NotImplementedError
@@ -46,6 +48,9 @@ class Editing:
     async def refresh(self) -> None:
         """Take over what was edited since, here or on another server (each question does)."""
         await self.open()
+        for changed in self.follows:
+            if await changed():
+                self.registry.look_again()
         await self.registry.refresh()
         if self.agents is not self.registry.agents:
             self.agents = self.registry.agents

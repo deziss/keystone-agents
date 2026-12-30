@@ -176,6 +176,39 @@ keystone mcp accept tracker     # keep them as they are now, in mcp.lock.json
 
 Keep `mcp.lock.json` with the project. From then on agents get only the tools that still read the same: name, description, parameters and hints. One that changed or came later is left out, with a line in the log, until you accept it. A server that isn't in the file is used as before; if it isn't `trusted`, the log says that nobody has looked. The file can't tell you whether a description was honest the first time: read it before you accept it.
 
+### A server added while the app runs
+
+```yaml
+server:
+  mcp_editors: [keeper]              # default: nobody, and the routes are off
+connectors:
+  keys: [env:CONNECTOR_KEY]          # needed to keep a header in the database
+```
+
+People with such a role can add MCP servers over HTTP, without a restart. With `storage:` they are in Postgres, and every server that shares the database uses the change from its next question on; give all of them the same `mcp_editors`. Without it they last until the restart (`lasting: false`).
+
+```bash
+curl -X PUT  $APP/mcp/servers/tracker -d '{"url": "https://tracker.example/mcp", "headers": {"Authorization": "Bearer …"}, "reads": ["get_*"]}'
+curl -X POST $APP/mcp/servers/tracker/test                                      # "tools": [{"name": "get_issue", "fingerprint": "…", …}]
+curl -X POST $APP/mcp/servers/tracker/accept -d '{"tools": {"get_issue": "…"}}'
+```
+
+| Route | |
+|---|---|
+| `GET /mcp/servers`, `GET /mcp/servers/{name}` | All of them, also those of your files (without their address). `used_by` names the agents, `problem` says what is wrong |
+| `PUT /mcp/servers/{name}` | Add or change: `url`, `transport`, `headers`, `reads`, `timeout`, and the `version` you read as `based_on` (leave it out for a new one) |
+| `POST …/test` | Asks the server now: each tool as it reads, whether it is `accepted`, `changed`, `new` or `gone`, and its `fingerprint` |
+| `POST …/accept` | All tools agents may have, each with the fingerprint you looked at. One that isn't listed is taken back |
+| `DELETE …?based_on=` | Remove it |
+
+- **Nothing reaches an agent before you accept it.** What you accepted is kept beside the server, not in `mcp.lock.json`. A tool that changes or comes later stays out until you accept it, and a new `url` starts with none.
+- **A header is never told again,** only its name. It is sealed with your key and goes to no address but the one it was written for. To keep a header, send it with `null` as its value, or leave `headers` out to keep all.
+- **Such a server is never `trusted`:** no person's token goes to it, what it returns is outside text, and a tool you don't list under `reads` waits for a yes.
+- **Only an address.** A `command` is refused, as it would run a program on your server; so are link-local addresses, where clouds keep their credentials. The address is checked again at each request and after each redirect. Addresses of your private network and of the machine itself are allowed: whoever has this role can have your server ask them.
+- A server of your files can't be changed here, and one that an agent uses can't be removed (`409 mcp.in_use`, with its `agents`).
+
+Errors: `422 mcp.refused`, `422 mcp.address_refused`, `409 mcp.changed` (somebody was faster), `409 mcp.in_use`, `403 feature.off`. `GET /capabilities` has `mcp_editing`.
+
 ### A server that is a program
 
 Many MCP servers aren't at an address: their page tells you to start them with `npx`, `uvx` or `docker`. Write down the same `command`, `args` and `env`:

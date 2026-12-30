@@ -75,7 +75,7 @@ In Python: `Connectors(keystone, {"providers": {…}})`, or with objects of your
 
 **How it is kept.** Passwords and tokens are sealed with your key before they reach the database; what is sealed for one connection opens no other. Access that runs out is renewed by one server at a time. When it can't be renewed, the person is told to sign in again.
 
-**A new key:** put it first in `keys`, keep the old one behind it, restart, and run `await connectors.rotate()`. It returns how many connections no key opens. Then take the old key out.
+**A new key:** put it first in `keys`, keep the old one behind it, restart, and run `await connectors.rotate()`. It returns how many connections no key opens. Then take the old key out. It does the same for the headers of [MCP servers added while the app runs](tools.md#a-server-added-while-the-app-runs).
 
 ## What agents can do
 

@@ -134,6 +134,10 @@ class SpecRegistry:
             self._seen = max((v.revision for v in latest), default=0)
             return True
 
+    def look_again(self) -> None:
+        """What the agents name was changed beside them: an edit that was set aside may fit now, and another not."""
+        self._stand(list(self.edits.values()))
+
     def errors(self, agents: Agents) -> list[Problem]:
         """What is wrong with these agents that isn't wrong with the files' own."""
         if self.check is None:

@@ -127,8 +127,10 @@ class Connectors:
                                  fix="give the text in the answer")
 
     async def rotate(self) -> int:
-        """After a new key was put first under `connectors.keys`: seal every connection anew. How many no key opens."""
-        return await self.accounts.rotate()
+        """After a new key was put first under `connectors.keys`: seal every connection anew, and the headers of MCP
+        servers added while the app runs. How many no key opens."""
+        servers = self.keystone.services.get("mcp_servers")
+        return await self.accounts.rotate() + (await servers.rotate() if servers is not None else 0)
 
     async def _chat_deleted(self, thread: str) -> None:
         await (await self._drafts()).leave_chat(thread)

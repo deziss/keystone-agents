@@ -72,12 +72,14 @@ def _tools(keystone: Keystone) -> list[dict[str, Any]]:
 
 
 def bindings(keystone: Keystone) -> Iterator[McpBinding]:
-    """Each MCP server with scopes that a draft may ask of it: those the files' own agents use."""
+    """Each MCP server with scopes that a draft may ask of it: those the files' own agents use, and
+    the servers added while the app runs."""
     seen = set()
     for spec in flatten(keystone.registry.files.values()).values():
         if spec.mcp is not None and (key := keystone.mcp.key(spec.mcp)) not in seen:
             seen.add(key)
             yield McpBinding(server=spec.mcp.server, scopes=sorted(spec.mcp.scopes))
+    yield from (McpBinding(server=name) for name in sorted(keystone.mcp.running))
 
 
 async def _served(keystone: Keystone, binding: McpBinding) -> dict[str, Any]:
@@ -91,8 +93,9 @@ async def _served(keystone: Keystone, binding: McpBinding) -> dict[str, Any]:
         problem = away.message if away is not None else None
     except KeystoneError as exc:
         problem = exc.message
-    return {"server": binding.server, "scopes": binding.scopes, "tools": [shown_tool(t) for t in tools],
-            "problem": problem}
+    source = "running" if binding.server in keystone.mcp.running else "files"
+    return {"server": binding.server, "source": source, "scopes": binding.scopes,
+            "tools": [shown_tool(t) for t in tools], "problem": problem}
 
 
 def _skills(keystone: Keystone) -> list[dict[str, str]]:

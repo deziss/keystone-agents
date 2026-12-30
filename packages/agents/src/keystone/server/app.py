@@ -125,6 +125,7 @@ from keystone.server.files import artifact_routes, attachment_routes, keep_sent_
 from keystone.server.folder import folder_routes
 from keystone.server.guard import Guard
 from keystone.server.improvements import improvement_routes
+from keystone.server.mcp_servers import mcp_server_routes
 from keystone.server.memory import memory_routes
 from keystone.server.notes import note_routes
 from keystone.server.notices import notice_routes
@@ -301,6 +302,7 @@ def _kept_routes(app: FastAPI, keystone: Keystone, config: ServerConfig) -> None
                    spec_routes, improvement_routes, computer_routes, speech_routes, spending_routes):
         routes(app, keystone)
     memory_routes(app, keystone, config)
+    mcp_server_routes(app, keystone, config)
 
 
 def _served_to_others(app: FastAPI, starts: Starts) -> list[str]:

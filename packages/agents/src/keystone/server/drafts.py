@@ -60,7 +60,8 @@ def _beyond(document: dict[str, Any], spec: AgentSpec, keystone: Keystone) -> Fo
     if not given.issuperset(spec.computer):
         yield "computer", document["computer"], "no agent of the project's files has these parts of a computer"
     if spec.mcp is not None and not _bound(spec.mcp, keystone):
-        yield "mcp", document["mcp"], "no agent of the project's files reads this server with these scopes"
+        yield "mcp", document["mcp"], ("no agent of the project's files reads this server with these scopes, "
+                                          "and it was not added while the app runs")
 
 
 def _code(document: dict[str, Any]) -> Found:
@@ -97,7 +98,10 @@ def _files(document: dict[str, Any], spec: AgentSpec, keystone: Keystone) -> Fou
 
 
 def _bound(asked: McpBinding, keystone: Keystone) -> bool:
-    """Whether the files' own agents already read as much of the server as this asks."""
+    """Whether the files' own agents already read as much of the server as this asks, or it was added while the app
+    runs, for agents that are written here."""
+    if asked.server in keystone.mcp.running:
+        return True
     known = [set(s.mcp.scopes) for s in keystone.registry.files.values() if s.mcp and s.mcp.server == asked.server]
     scopes = set(asked.scopes)
     return scopes in known or bool(scopes and scopes <= set().union(*known))

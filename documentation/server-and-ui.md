@@ -123,6 +123,7 @@ A run goes on when the connection closes.
 | `/memory` | What is remembered of the person | [Memory](memory.md) |
 | `/computer` | The computer their agents use: watch it, take it over | [An agent's own computer](computer.md) |
 | `/agents/specs`, `GET /agents/parts` | Agents changed while the app runs, and what they may name | [Changing agents](editing-agents.md) |
+| `/mcp/servers` | MCP servers added, tested and removed while the app runs, for the roles you name | [Tools](tools.md#a-server-added-while-the-app-runs) |
 | `/a2a/{agent}` | Agents served to other systems | [A2A](a2a.md) |
 
 ### About the server

@@ -63,6 +63,9 @@ class ServerConfig(Strict):
         default_factory=dict, description="feature id → roles that may use it (any one is enough); unlisted: all")
     agent_editors: list[str] = Field(default_factory=list, description=(
         "roles that may read, change and roll back agents while the server runs (none: nobody may)"))
+    mcp_editors: list[str] = Field(default_factory=list, description=(
+        "roles that may add, change and remove MCP servers while the server runs, and so say which addresses it calls "
+        "and with which secrets (none: nobody may). The same on every server that shares the database"))
     max_request_bytes: int | None = Field(
         default=None, gt=0, description="size of one request (default: room for the largest file a chat may take)")
     max_question_chars: int = Field(

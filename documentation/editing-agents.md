@@ -89,7 +89,7 @@ Delete it, and it is served no more (`404 agent.not_found`). A question it works
 
 A spec can name code to import and files to read. Over HTTP that would let an editor run anything on your server, so a draft may only name what your project already has:
 
-- **Allowed:** texts, limits, switches, `tools:` by name, `members:`, `model:` by name, `knowledge:`, skills of the pack, `filesystem: state` or `store`, and an MCP server with scopes that an agent in your files already uses.
+- **Allowed:** texts, limits, switches, `tools:` by name, `members:`, `model:` by name, `knowledge:`, skills of the pack, `filesystem: state` or `store`, an MCP server with scopes that an agent in your files already uses, and one [added while the app runs](tools.md#a-server-added-while-the-app-runs).
 - **Refused:** `middleware:`, tools with settings or `import:`, `graph:`, remote agents, a `schema:` of your own, prompt *files*, folders, a sandbox shell.
 - What the agent has from your files stays. You can edit the prompt of an agent with `middleware:`; just send the middleware back unchanged.
 
