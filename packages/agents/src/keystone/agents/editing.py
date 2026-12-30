@@ -10,7 +10,7 @@ from pathlib import Path
 
 from keystone.agents.build import Builder
 from keystone.context import read_prompt
-from keystone.core.check import is_prompt_file
+from keystone.core.check import flatten, is_prompt_file
 from keystone.core.errors import Location, Problem, described
 from keystone.core.specdoc import Change, changes
 from keystone.core.specs import AgentSpec
@@ -70,6 +70,11 @@ class Editing:
         """What would keep this version of an agent from being saved. Nothing is changed."""
         await self.refresh()
         return await self.registry.problems_with(with_prompts(spec, self.builder.root))
+
+    def drafted(self, spec: AgentSpec) -> Builder:
+        """The agents of now with this version of one among them. Nothing is changed."""
+        spec = with_prompts(spec, self.builder.root)
+        return self.builder.edition({**self.agents, **flatten([spec])})
 
     async def update(self, spec: AgentSpec, *, by: str | None = None, note: str | None = None,
                      based_on: int | None = None) -> SpecVersion:

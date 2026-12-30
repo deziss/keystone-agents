@@ -7,6 +7,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from keystone.agents.editions import asked_agent
 from keystone.channels.chats import chat_tools
 from keystone.channels.config import ChannelsConfig
 from keystone.channels.following import BEFORE, THERE, following_tools, handed_in, work_there
@@ -186,7 +187,7 @@ class Channels:
                     for work in await self.threads.before(placed)]
             ctx.services[WITHHELD] = {*(ctx.service(WITHHELD) or ()), OPEN_THREAD, FOLLOW_UP, CHANGE_WORK,
                                       CHANGE_CHATS}
-        elif FOLLOW_UP in self.keystone.agents[str(ctx.service(ENTRY))].tool_names():
+        elif FOLLOW_UP in asked_agent(ctx, self.keystone.builder).tool_names():
             ctx.services[THERE] = await self.work(ctx.principal)
 
     async def _chat_deleted(self, thread: str) -> None:

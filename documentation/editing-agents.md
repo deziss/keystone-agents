@@ -51,12 +51,25 @@ curl -X POST $APP/agents/specs/clerk/rollback -d '{"version": 2, "based_on": 4}'
 | `GET /agents/specs` | Every agent: `source` (`files`, `edited` or `database`), its version, who changed it last. `lasting: false` means there is no database |
 | `GET /agents/specs/{name}?version=` | The agent as data, the way you would write it in YAML. `fixed` says why, if it can only be changed in code |
 | `POST /agents/specs/check` | All problems of a draft at once, and what it would change |
+| `POST /agents/specs/try` | [Try a draft](#try-a-draft) before you save it |
 | `PUT /agents/specs/{name}` | Save. Send the whole `spec`, and the `version` you read as `based_on` (leave it out for a new agent) |
 | `GET …/versions`, `GET …/compare?before=1&after=3` | History and differences |
 | `POST …/rollback`, `DELETE …` | Go back; delete an agent that is not in your files |
 
 Errors: `409 agent.changed` (somebody was faster: read again), `422 agent.invalid` with a list of `problems`, `403 feature.off`.
 `GET /capabilities` has `agent_editing`, so a client can hide its editor.
+
+### Try a draft
+
+```bash
+curl -X POST $APP/agents/specs/try -d '{"name": "clerk", "spec": {…}, "question": "Remind Ann of her book"}'
+# {"text": "Ann is reminded.", "would": [{"tool": "send_mail", "args": {"to": "ann"}, "asks": true}], "more": false,
+#  "report": "It would have done one thing. …", "error": null}
+```
+
+The draft answers one question of yours, with the team it would have. It reads for real, with your rights. What would change or send something is not done: `would` lists each such call, also those of its members, and `asks` says that it would have waited for a yes. Neither the draft nor the chat is kept; what its model calls cost counts for you.
+
+A draft that couldn't be saved is refused with the same `problems` (`422 agent.invalid`). So is one whose team has an agent elsewhere or a graph of your own (`422 agent.cant_be_tried`), as nothing can keep those from acting. You can try one thing at a time (`409`). `depth` names a step of your `depth:`.
 
 ### Talking to an agent made here
 

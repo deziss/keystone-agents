@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, get_args
 
+from keystone.agents.editions import asked_agent
 from keystone.agents.unattended import NOTHING_TO_TELL, Unattended
 from keystone.channels.rules import Worker, lasting_chat
 from keystone.core.check import OWN
@@ -429,7 +430,8 @@ class OwnAgents:
             if entry in gone:
                 raise OwnAgentError(f"you removed {self.keystone.label(entry)} from your team",
                                     fix="bring it back first")
-            if {OWN, MESSAGE_AGENT} & {*self.keystone.agents[entry].directs, *self.keystone.agents[entry].tool_names()}:
+            asked = asked_agent(ctx, self.keystone.builder)
+            if {OWN, MESSAGE_AGENT} & {*asked.directs, *asked.tool_names()}:
                 ctx.services[THEIRS] = await self.all(ctx.principal)
             return
         ctx.services[THEIRS] = [a for a in await self.all(ctx.principal) if a.id != made.id]
