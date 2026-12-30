@@ -5,12 +5,12 @@ began with."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 
 from keystone.agents.build import Builder
 from keystone.context import read_prompt
-from keystone.core.check import is_prompt_file
+from keystone.core.check import flatten, is_prompt_file
 from keystone.core.errors import Location, Problem, described
 from keystone.core.specdoc import Change, changes
 from keystone.core.specs import AgentSpec
@@ -39,6 +39,8 @@ class Editing:
     builder: Builder
     registry: SpecRegistry
     mcp: McpClient
+    follows: list[Callable[[], Awaitable[bool]]]
+    """Each asked before a question whether something beside the agents was changed that they are made with."""
 
     async def open(self) -> None:
         raise NotImplementedError
@@ -46,6 +48,9 @@ class Editing:
     async def refresh(self) -> None:
         """Take over what was edited since, here or on another server (each question does)."""
         await self.open()
+        for changed in self.follows:
+            if await changed():
+                self.registry.look_again()
         await self.registry.refresh()
         if self.agents is not self.registry.agents:
             self.agents = self.registry.agents
@@ -70,6 +75,11 @@ class Editing:
         """What would keep this version of an agent from being saved. Nothing is changed."""
         await self.refresh()
         return await self.registry.problems_with(with_prompts(spec, self.builder.root))
+
+    def drafted(self, spec: AgentSpec) -> Builder:
+        """The agents of now with this version of one among them. Nothing is changed."""
+        spec = with_prompts(spec, self.builder.root)
+        return self.builder.edition({**self.agents, **flatten([spec])})
 
     async def update(self, spec: AgentSpec, *, by: str | None = None, note: str | None = None,
                      based_on: int | None = None) -> SpecVersion:

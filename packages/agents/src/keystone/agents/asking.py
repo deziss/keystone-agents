@@ -15,7 +15,7 @@ from langgraph.types import Command, Durability
 
 from keystone.agents.answer_now import ask_answer_now
 from keystone.agents.build import Builder
-from keystone.agents.editions import REPLACED, TEAM, works_with
+from keystone.agents.editions import DRAFTED, REPLACED, TEAM, works_with
 from keystone.agents.keeping import Runs
 from keystone.agents.members import stop_call
 from keystone.agents.plans import stop_plans
@@ -111,8 +111,9 @@ class Asking:
         ctx.services[ENTRY] = agent or self._default_agent()
         if ctx.service(DEPTH) is None and self.depth_of is not None:
             ctx.services[DEPTH] = await self.depth_of(ctx)
-        ctx.services[DEPTH] = depth_named(self.builder.depths, ctx.service(DEPTH))
-        works_with(ctx, self.builder.at(ctx.service(DEPTH)))
+        builder: Builder = ctx.service(DRAFTED) or self.builder
+        ctx.services[DEPTH] = depth_named(builder.depths, ctx.service(DEPTH))
+        works_with(ctx, builder.at(ctx.service(DEPTH)))
         await self.runs.begin(ctx, agent)
         await asyncio.gather(self.requests.note_chat(ctx), self.memory.note(ctx))
         await self._noted(ctx)

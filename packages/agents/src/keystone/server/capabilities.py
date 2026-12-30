@@ -32,6 +32,7 @@ KNOWLEDGE = "rag"
 REQUESTS = "requests"
 MEMORY = "memory"
 AGENT_EDITING = "agent_editing"
+MCP_EDITING = "mcp_editing"
 CHAT_SEARCH = "chat_search"
 OTHER_AGENTS = "a2a"
 STANDING = "standing"
@@ -100,6 +101,7 @@ NOT_USED = {
     CALLS: "the project has no `voice.calls`, with `stt` and `tts` beside it",
     CHAT_APPS: "the project has no `chat_apps:` with an app",
     AGENT_EDITING: "server.agent_editors names no role that may",
+    MCP_EDITING: "server.mcp_editors names no role that may",
     CHAT_SEARCH: "server.search_chats is off",
     **dict.fromkeys((COMPUTER, *PARTS), NO_COMPUTER)}
 """Why a feature that is switched on is still off: nothing here uses it."""
@@ -147,7 +149,8 @@ def _used(keystone: Keystone, config: ServerConfig) -> set[str]:
     parts = {part for name in served for part in keystone.builder.computer_parts(name)}
     by_project = {COMPUTER: parts, RULES: keystone.features.approvals and keystone.rules,
                   **{part: keystone.services.get(part) for part in BY_SECTION},
-                  AGENT_EDITING: config.agent_editors, CHAT_SEARCH: config.search_chats, JUDGES: seen.judges,
+                  AGENT_EDITING: config.agent_editors, MCP_EDITING: config.mcp_editors,
+                  CHAT_SEARCH: config.search_chats, JUDGES: seen.judges,
                   DEPTH: keystone.builder.depths,
                   FEEDBACK: seen.feedback, FEEDBACK_REVIEW: _readers(keystone), SPENDING: keystone.spending}
     connectors = keystone.services.get("connectors")
@@ -164,12 +167,13 @@ def capabilities(keystone: Keystone, config: ServerConfig, principal: Principal)
     used, always = _used(keystone, config), partial(Capability, on=True)
     found = [always(id=CHAT), *(_feature(name, keystone.features) for name in Features.model_fields),
              always(id=COMPUTER), always(id=RULES), always(id=APPS), *_pack_files(keystone), always(id=AGENT_EDITING),
-             always(id=DEPTH, steps=list(keystone.builder.depths) or None), always(id=FEEDBACK_REVIEW),
-             always(id=CHAT_SEARCH), always(id=ACCOUNTS)]
+             always(id=MCP_EDITING), always(id=DEPTH, steps=list(keystone.builder.depths) or None),
+             always(id=FEEDBACK_REVIEW), always(id=CHAT_SEARCH), always(id=ACCOUNTS)]
     for name, off in keystone.own_features.items():
         found.append(Capability(id=name, on=(why := off(principal)) is None, reason=why))
     kept = {FILES: keystone.attachments.config.keep_days, ARTIFACTS: keystone.artifacts.config.keep_days}
-    by_role = {AGENT_EDITING: config.agent_editors, FEEDBACK_REVIEW: _readers(keystone)}
+    by_role = {AGENT_EDITING: config.agent_editors, MCP_EDITING: config.mcp_editors,
+               FEEDBACK_REVIEW: _readers(keystone)}
     for item in found:
         item.keep_days = kept.get(item.id)
         item.parts = _parts_on(keystone, item.id) if item.on else None

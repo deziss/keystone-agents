@@ -18,18 +18,27 @@ from keystone.core.run import RunContext
 from keystone.core.settings import given
 from keystone.core.specdoc import read_doc, spec_doc, spec_hash
 from keystone.core.specs import AgentSpec
+from keystone.core.state import ENTRY
 
 log = logging.getLogger("keystone.agents")
 TEAM = "team"
 """The run's service that holds its builder."""
 REPLACED = "agents_replaced"
 """The run's service that names agents whose versions could not be made again, until the person is told."""
+DRAFTED = "drafted_team"
+"""The run's service with the builder it is to begin with in the place of that of now: a draft is among its agents."""
 Key = frozenset[tuple[str, str]]
 
 
 def works_with(ctx: RunContext, builder: Builder, replaced: list[str] | None = None) -> None:
     """The run asks these agents from here on."""
     ctx.services |= {TEAM: builder, "tool_owners": builder.owners, REPLACED: replaced or []}
+
+
+def asked_agent(ctx: RunContext, now: Builder) -> AgentSpec:
+    """The agent the run was put to, in the version it works with: today it may be another, or gone."""
+    builder: Builder = ctx.service(TEAM) or now
+    return builder.spec(str(ctx.service(ENTRY)))
 
 
 def _kept(spec: AgentSpec) -> dict[str, Any]:

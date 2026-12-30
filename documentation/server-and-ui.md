@@ -118,11 +118,13 @@ A run goes on when the connection closes.
 | `/chat-apps` | The person's accounts in chat apps: a code to link one, and the end of a link | [Chat apps](chat-apps.md) |
 | `/threads/{id}/answers/{answer}/feedback`, `…/problem` | What the person thinks of an answer | [Observability](observability.md#feedback) |
 | `GET /review`, `GET /review/{code}` | Answers found wrong, for the roles you name | [Observability](observability.md#feedback) |
+| `GET /runs`, `GET /runs/{run_id}`, `GET /runs/totals` | What ran, how, and what it cost for each agent and day, for the same roles | [Observability](observability.md#what-ran) |
 | `/rules` | What agents may do without asking, must ask about, or never do | [Standing rules](rules.md) |
 | `/requests` | Requests that somebody else approves | [Requests](requests.md) |
 | `/memory` | What is remembered of the person | [Memory](memory.md) |
 | `/computer` | The computer their agents use: watch it, take it over | [An agent's own computer](computer.md) |
-| `/agents/specs` | Agents changed while the app runs | [Changing agents](editing-agents.md) |
+| `/agents/specs`, `GET /agents/parts` | Agents changed while the app runs, and what they may name | [Changing agents](editing-agents.md) |
+| `/mcp/servers` | MCP servers added, tested and removed while the app runs, for the roles you name | [Tools](tools.md#a-server-added-while-the-app-runs) |
 | `/a2a/{agent}` | Agents served to other systems | [A2A](a2a.md) |
 
 ### About the server

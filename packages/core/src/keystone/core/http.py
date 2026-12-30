@@ -21,6 +21,12 @@ from keystone.core.errors import PermissionDeniedError
 RETRY_STATUSES = frozenset({429, 502, 503, 504, 529})
 """Statuses of a server that is busy or out for a moment. 529: "overloaded", as some model providers say it."""
 PORTS = {"http": 80, "https": 443}
+PRIVATE = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "fc00::/7", "::1/128")
+"""A company's own networks and this machine, for `allow_networks`."""
+NEVER = ("169.254.0.0/16", "fe80::/10",  # link-local: there most clouds hand out a machine's own keys
+         "fd00:ec2::/32", "fd20:ce::/32", "100.100.100.0/24", "192.0.0.0/24", "168.63.129.16/32",  # and here others do
+         "2002::/16", "2001::/32", "64:ff9b::/96", "64:ff9b:1::/48")  # an IPv4 address in other clothes
+"""Never asked for anybody, whatever is allowed beside (`never_networks`)."""
 
 
 def trace_headers() -> dict[str, str]:
@@ -107,11 +113,17 @@ def is_transient(exc: BaseException) -> bool:
     return all(map(one, root_errors(exc)))
 
 
-def _blocked(address: str, allow: Iterable[str]) -> bool:
+def _within(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, networks: Iterable[str]) -> bool:
+    return any(ip in ipaddress.ip_network(net, strict=False) for net in networks)
+
+
+def _blocked(address: str, allow: Iterable[str], never: Iterable[str] = ()) -> bool:
     ip = ipaddress.ip_address(address)
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
-    if any(ip in ipaddress.ip_network(net, strict=False) for net in allow):
+    if _within(ip, never):
+        return True
+    if _within(ip, allow):
         return False
     # not is_global covers private, loopback, link-local and shared (100.64.0.0/10) ranges
     return not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_unspecified
@@ -125,26 +137,27 @@ def this_machine(host: str) -> bool:
         return host == "localhost"
 
 
-def public_address(url: str, *, allow_networks: Iterable[str] = (), schemes: Iterable[str] = ("http", "https")) -> str:
+def public_address(url: str, *, allow_networks: Iterable[str] = (), never_networks: Iterable[str] = (),
+                   schemes: Iterable[str] = ("http", "https")) -> str:
     """The address to connect to for `url`; refused when its scheme isn't allowed or its host resolves to any
-    address that isn't on the public internet."""
+    address that isn't on the public internet or in `allow_networks`, or to one in `never_networks`."""
     parsed = urlparse(url)
     if parsed.scheme not in set(schemes):
         raise PermissionDeniedError(f"URL scheme '{parsed.scheme}' is not allowed", fix="use http or https")
     host = parsed.hostname
     if not host:
         raise PermissionDeniedError(f"'{url}' has no host")
-    allow = list(allow_networks)
+    allow, never = list(allow_networks), list(never_networks)
     try:
         infos = socket.getaddrinfo(host, parsed.port or PORTS.get(parsed.scheme),
                                    type=socket.SOCK_STREAM)
     except (OSError, UnicodeError) as exc:
         raise PermissionDeniedError(f"cannot resolve host '{host}'") from exc
     addresses = [str(info[4][0]) for info in infos]
-    if not addresses or any(_blocked(address, allow) for address in addresses):
+    if not addresses or any(_blocked(address, allow, never) for address in addresses):
         raise PermissionDeniedError(
             f"'{host}' resolves to a private or local address", fix="add its network to allow_networks if trusted")
-    return addresses[0]
+    return next((a for a in addresses if a != "::1"), addresses[0])  # what runs on this machine often knows IPv4 alone
 
 
 class GuardedTransport(httpx.AsyncBaseTransport):
@@ -152,12 +165,14 @@ class GuardedTransport(httpx.AsyncBaseTransport):
     that resolves differently a moment later (DNS rebinding) can't slip past. The Host header and the TLS name stay
     the site's own."""
 
-    def __init__(self, inner: httpx.AsyncBaseTransport, allow_networks: Iterable[str] = ()) -> None:
+    def __init__(self, inner: httpx.AsyncBaseTransport, allow_networks: Iterable[str] = (),
+                 never_networks: Iterable[str] = ()) -> None:
         self.inner = inner
-        self.allow = list(allow_networks)
+        self.allow, self.never = list(allow_networks), list(never_networks)
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        address = await asyncio.to_thread(public_address, str(request.url), allow_networks=self.allow)
+        address = await asyncio.to_thread(public_address, str(request.url), allow_networks=self.allow,
+                                          never_networks=self.never)
         pinned = httpx.Request(request.method, request.url.copy_with(host=address), headers=request.headers,
                                stream=request.stream,
                                extensions={**request.extensions, "sni_hostname": request.url.host})

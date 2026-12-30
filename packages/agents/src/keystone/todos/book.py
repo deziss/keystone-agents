@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
+from keystone.agents.editions import asked_agent
 from keystone.core.check import named_by
 from keystone.core.errors import NotFoundError, existing
 from keystone.core.principal import Principal
@@ -98,7 +99,7 @@ class Todos:
     def _on_list(self, ctx: RunContext, question: str, state: dict[str, Any]) -> str | None:
         """What stands after the question where an agent works on an item (a context provider)."""
         if ctx.service(ON_LIST) is None or ctx.frame.depth > 0 or not self or (
-                REPORT_TODO not in self.keystone.agent(str(ctx.service("entry"))).tool_names()):
+                REPORT_TODO not in asked_agent(ctx, self.keystone.builder).tool_names()):
             return None
         return ON_LIST_NOTE
 

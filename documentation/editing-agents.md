@@ -47,9 +47,11 @@ curl -X POST $APP/agents/specs/clerk/rollback -d '{"version": 2, "based_on": 4}'
 
 | Route | |
 |---|---|
+| `GET /agents/parts` | What a draft may name: `models` (`names`, `default`), `tools`, `mcp` (each server with the `scopes` your files use, and its tools), `skills`, `collections`, `members`. For the pickers of an editor |
 | `GET /agents/specs` | Every agent: `source` (`files`, `edited` or `database`), its version, who changed it last. `lasting: false` means there is no database |
 | `GET /agents/specs/{name}?version=` | The agent as data, the way you would write it in YAML. `fixed` says why, if it can only be changed in code |
 | `POST /agents/specs/check` | All problems of a draft at once, and what it would change |
+| `POST /agents/specs/try` | [Try a draft](#try-a-draft) before you save it |
 | `PUT /agents/specs/{name}` | Save. Send the whole `spec`, and the `version` you read as `based_on` (leave it out for a new agent) |
 | `GET …/versions`, `GET …/compare?before=1&after=3` | History and differences |
 | `POST …/rollback`, `DELETE …` | Go back; delete an agent that is not in your files |
@@ -57,11 +59,37 @@ curl -X POST $APP/agents/specs/clerk/rollback -d '{"version": 2, "based_on": 4}'
 Errors: `409 agent.changed` (somebody was faster: read again), `422 agent.invalid` with a list of `problems`, `403 feature.off`.
 `GET /capabilities` has `agent_editing`, so a client can hide its editor.
 
+### Try a draft
+
+```bash
+curl -X POST $APP/agents/specs/try -d '{"name": "clerk", "spec": {…}, "question": "Remind Ann of her book"}'
+# {"text": "Ann is reminded.", "would": [{"tool": "send_mail", "args": {"to": "ann"}, "asks": true}], "more": false,
+#  "report": "It would have done one thing. …", "error": null}
+```
+
+The draft answers one question of yours, with the team it would have. It reads for real, with your rights. What would change or send something is not done: `would` lists each such call, also those of its members, and `asks` says that it would have waited for a yes. Neither the draft nor the chat is kept; what its model calls cost counts for you.
+
+A draft that couldn't be saved is refused with the same `problems` (`422 agent.invalid`). So is one whose team has an agent elsewhere or a graph of your own (`422 agent.cant_be_tried`), as nothing can keep those from acting. You can try one thing at a time (`409`). `depth` names a step of your `depth:`.
+
+### Talking to an agent made here
+
+People can talk to the agents of `server.agents` (or `entry:`), and to no other: an agent you make over HTTP can be in a team, and that is all. To have it served too, without a restart:
+
+```yaml
+server:
+  agent_editors: [keeper]
+  serve_saved: true                  # off by default
+```
+
+From then on `GET /agents` lists each agent you save that isn't in your files, on every server that shares the database, and `POST /agents/{name}` takes questions for it. Everybody who may ask here may ask it. An agent of your files that isn't served stays so when it is edited.
+
+Delete it, and it is served no more (`404 agent.not_found`). A question it works on is finished; one that waits for a person is not taken up again. Its chats stay, to be read or deleted.
+
 ### What may be written over HTTP
 
 A spec can name code to import and files to read. Over HTTP that would let an editor run anything on your server, so a draft may only name what your project already has:
 
-- **Allowed:** texts, limits, switches, `tools:` by name, `members:`, `model:` by name, `knowledge:`, skills of the pack, `filesystem: state` or `store`, and an MCP server with scopes that an agent in your files already uses.
+- **Allowed:** texts, limits, switches, `tools:` by name, `members:`, `model:` by name, `knowledge:`, skills of the pack, `filesystem: state` or `store`, an MCP server with scopes that an agent in your files already uses, and one [added while the app runs](tools.md#a-server-added-while-the-app-runs).
 - **Refused:** `middleware:`, tools with settings or `import:`, `graph:`, remote agents, a `schema:` of your own, prompt *files*, folders, a sandbox shell.
 - What the agent has from your files stays. You can edit the prompt of an agent with `middleware:`; just send the middleware back unchanged.
 

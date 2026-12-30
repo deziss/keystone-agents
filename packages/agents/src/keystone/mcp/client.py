@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from fnmatch import fnmatchcase
@@ -32,6 +32,7 @@ from keystone.mcp.accepted import Accepted
 from keystone.mcp.away import Away, AwayError, away
 from keystone.mcp.config import McpServerConfig
 from keystone.mcp.facts import PARTITION_HEADER, SCOPES_HEADER, Paging, ToolFacts, facts_from, has_facts
+from keystone.mcp.guarded import Running, guarded_client
 from keystone.mcp.kept import KEPT_AT, KeptReads
 from keystone.mcp.reads import Gate, View, once, read_whole
 from keystone.mcp.sessions import over_shared
@@ -39,11 +40,13 @@ from keystone.mcp.sessions import over_shared
 log = logging.getLogger("keystone.mcp")
 
 Key = tuple[str, tuple[str, ...]]
+LISTS_S = 20.0
+"""How long a server added while the app runs may take to list its tools: questions wait for it the first time."""
 
 
-def connection(config: McpServerConfig, scopes: Iterable[str], root: Path) -> dict[str, Any]:
+def connection(config: McpServerConfig, scopes: Iterable[str], root: Path, *, guarded: bool = False) -> dict[str, Any]:
     """The adapter's connection for one server and scope set (the person's token is added per call). `root`: the
-    project's folder, where a program runs."""
+    project's folder, where a program runs. `guarded`: the address didn't come from the project's files."""
     if config.command:
         return {"transport": "stdio", "command": config.command, "args": config.args, "env": config.env,
                 "cwd": root / (config.cwd or ""),
@@ -54,7 +57,8 @@ def connection(config: McpServerConfig, scopes: Iterable[str], root: Path) -> di
         headers[SCOPES_HEADER] = ",".join(scoped)
     if config.partition:
         headers[PARTITION_HEADER] = config.partition
-    return {"transport": config.transport, "url": config.url, "headers": headers, "timeout": config.timeout}
+    link = {"transport": config.transport, "url": config.url, "headers": headers, "timeout": config.timeout}
+    return link | ({"httpx_client_factory": guarded_client, "sse_read_timeout": config.timeout} if guarded else {})
 
 
 def _person_token(config: McpServerConfig) -> Any:
@@ -265,6 +269,11 @@ class McpClient:
     def __init__(self, servers: dict[str, McpServerConfig] | None = None, root: Path | None = None) -> None:
         self.servers = dict(servers or {})
         self.root = root or Path.cwd()
+        self.running: dict[str, Running] = {}
+        """Of these servers, those that were added while the app runs."""
+        self.version = 0
+        """How often `take_over` changed something: agents made before have to be made again."""
+        self._gone: set[str] = set()
         self.accepted = Accepted(self.root)
         self._keepers = {name: Keeper(KeptReads(name, c.keep, self.root))
                          for name, c in self.servers.items() if c.keep}
@@ -283,12 +292,32 @@ class McpClient:
                                 f"{', '.join(sorted(self.servers)) or 'none'})")
         return self.servers[name]
 
+    def take_over(self, running: Mapping[str, Running]) -> None:
+        """These are the servers added while the app runs, in the place of those before. They stand beside the
+        project's own, and none takes the name of one."""
+        changed = {n for n in {*self.running, *running} if self.running.get(n) != running.get(n)}
+        if not changed:
+            return
+        kept = {n: c for n, c in self.servers.items() if n not in changed}
+        self.servers = kept | {n: running[n].config for n in changed if n in running}
+        self._gates |= {n: Gate(running[n].config.max_parallel) for n in changed if n in running}
+        self._gone = (self._gone | changed) - set(running)
+        self.running = dict(running)
+        self.accepted.running = {name: one.accepted for name, one in running.items()}
+        for key in [k for k in self._listed if k[0] in changed]:
+            del self._listed[key]
+        self.away.forget(changed)
+        self.version += 1
+
     async def prepare(self, bindings: Iterable[McpBinding], *, refresh: bool = False, strict: bool = False) -> bool:
         """List the tools of every binding not listed yet. True when a server that was away is back, so that agents
         made without its tools have to be made again. `strict`: a server that doesn't answer is an error."""
         async with self._lock:
             for binding in bindings:
                 key = self.key(binding)
+                if binding.server in self._gone and not strict:  # of a run that began before it was taken away
+                    self._listed[key] = []
+                    continue
                 if key in self._listed and not refresh:
                     self.away.ask_again(key, partial(self._list, binding))
                     continue
@@ -304,16 +333,25 @@ class McpClient:
 
     async def _list(self, binding: McpBinding) -> None:
         config, keeper = self.server(binding.server), self._keepers.get(binding.server)
+        before = self.running.get(binding.server)
         if keeper is not None and keeper.status is None:
             keeper.status = await self._status_tool(binding.server, config)
         found = self._as_accepted(binding) if config.sign_in else self.accepted.only(
             binding.server, await self.offered(binding), trusted=config.trusted)
+        if self.running.get(binding.server) != before:  # it was changed while it answered
+            if binding.server in self.servers:
+                await self._list(binding)
+            return
         self._listed[self.key(binding)] = self._made(binding, found)
         self.away.returned(self.key(binding))
 
     def _made(self, binding: McpBinding, found: list[BaseTool]) -> list[BaseTool]:
         config, server = self.server(binding.server), binding.server
         return [keystone_tool(t, binding, config, self._gates[server], self._keepers.get(server)) for t in found]
+
+    def as_agents_have_them(self, server: str, tools: list[BaseTool]) -> list[BaseTool]:
+        """What a server offers, accepted or not, as an agent would have it: whether it reads, and waits for a yes."""
+        return self._made(McpBinding(server=server), tools)
 
     def lacks(self, binding: McpBinding) -> bool:
         """Whether the server is away and nothing is known of its tools."""
@@ -328,13 +366,15 @@ class McpClient:
     async def _load(self, server: str, config: McpServerConfig, scopes: Iterable[str], token: str | None = None
                     ) -> list[BaseTool]:
         adapters = require_extra("langchain_mcp_adapters.tools", "mcp")
-        link = connection(config, scopes, self.root)
+        guarded = server in self.running
+        link = connection(config, scopes, self.root, guarded=guarded)
         if token:
             link["headers"] |= bearer(token)
         between, reads = _between(server, config, link)
         try:
-            found: list[BaseTool] = await adapters.load_mcp_tools(None, connection=link, server_name=server,
-                                                                  tool_interceptors=between)
+            async with asyncio.timeout(min(config.timeout, LISTS_S) if guarded else None):
+                found: list[BaseTool] = await adapters.load_mcp_tools(None, connection=link, server_name=server,
+                                                                      tool_interceptors=between)
         except Exception as exc:
             raise away(server, config, exc) from exc
         reads |= {t.name for t in found if _only_reads(t.name, dict(t.metadata or {}), config)}
@@ -345,7 +385,7 @@ class McpClient:
         people have the same agent, and it is there before the first of them has connected an account."""
         adapters, types = require_extra("langchain_mcp_adapters.tools", "mcp"), require_extra("mcp.types", "mcp")
         config, server = self.server(binding.server), binding.server
-        link = connection(config, binding.scopes, self.root)
+        link = connection(config, binding.scopes, self.root, guarded=server in self.running)
         between, reads = _between(server, config, link)
         found = []
         for name, said in self.accepted.tools(server).items():

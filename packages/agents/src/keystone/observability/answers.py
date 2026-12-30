@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
@@ -20,7 +20,7 @@ from keystone.core.state import AFTER_QUESTION, ASKED_AS, add_own_words, questio
 from keystone.core.strict import Strict
 from keystone.core.views import as_evidence
 from keystone.observability.work import Watcher, Work, trace_id_of
-from keystone.storage import AnswersHere, AnswerStore, LastingAnswers
+from keystone.storage import AnswersHere, AnswerStore, DayTotal, LastingAnswers, Which
 from keystone.storage.shared import PAGE, Place, StoreInUse
 
 if TYPE_CHECKING:
@@ -201,6 +201,24 @@ class Answers(Watcher):
         if found is None or found.workspace != reader.workspace:
             raise NotFoundError(f"no answer has the code '{support}'")
         return found
+
+    async def runs(self, reader: Principal, *, agent: str | None = None, outcome: str | None = None,
+                   since: datetime | None = None, until: datetime | None = None, limit: int = PAGE,
+                   after: Place | None = None) -> list[AnswerRecord]:
+        """All kept runs of the reader's workspace, the newest first. Who may read them is for the caller to know."""
+        return await (await self.store()).runs(Which(reader.workspace, agent, outcome, since, until),
+                                               limit=limit, after=after)
+
+    async def run(self, reader: Principal, run_id: str) -> AnswerRecord:
+        found = await (await self.store()).run(reader.workspace, run_id)
+        if found is None:
+            raise NotFoundError(f"no run '{run_id}'", fix="runs are kept for a while only")
+        return found
+
+    async def totals(self, reader: Principal, *, agent: str | None = None, since: datetime | None = None,
+                     until: datetime | None = None) -> list[DayTotal]:
+        """What they came to, for each agent and day."""
+        return await (await self.store()).totals(Which(reader.workspace, agent, None, since, until))
 
     async def review(self, answer: AnswerRecord) -> dict[str, Any]:
         """All there is on one answer: how it came about, and what was asked before it in its chat, without which "and

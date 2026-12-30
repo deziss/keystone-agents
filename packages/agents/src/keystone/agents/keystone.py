@@ -171,7 +171,7 @@ class Keystone(Asking, Editing):
         self.on_forget: list[Callable[[str], Awaitable[None]]] = [self.spending.forget_chat, self.rules.forget_chat]
         """Called with a stored chat that is deleted."""
         self.on_run = [self.rules.note, self.spending.note]
-        self.on_end = [self.spending.ended]
+        self.on_end, self.follows = [self.spending.ended], []
         self.on_close: list[Callable[[], Awaitable[None]]] = []
         """Called as this Keystone closes, before it lets go of the database."""
         self.requests = Requests(self.pack, self.display, as_settings(RequestsConfig, requests), self.open)
@@ -272,10 +272,12 @@ class Keystone(Asking, Editing):
     def _default_agent(self) -> str:
         if self.entry:
             return self.entry[0]
-        if len(self.agents) == 1:
-            return next(iter(self.agents))
-        callers = {m.name for s in self.agents.values() for m in getattr(s, "member_refs", list)()}
-        tops = [n for n in self.agents if n not in callers]
+        # one made while the app runs doesn't change whom a question without a name is for
+        agents = {n: s for n, s in self.agents.items() if n in self.registry.files} or self.agents
+        if len(agents) == 1:
+            return next(iter(agents))
+        callers = {m.name for s in agents.values() for m in getattr(s, "member_refs", list)()}
+        tops = [n for n in agents if n not in callers]
         if len(tops) == 1:
             return tops[0]
         raise ConfigError("say which agent to use: there is no single entry agent", fix="set `entry:` or agent=")
@@ -294,7 +296,8 @@ class Keystone(Asking, Editing):
         """List the MCP tools these versions of the agents name, and meet those of them that are elsewhere. One that
         doesn't answer keeps nobody from working."""
         changed = await self.mcp.prepare([s.mcp for s in team.agents.values() if s.mcp], refresh=refresh)
-        if (self.features.a2a and await meet(team.agents)) or changed:
+        if (self.features.a2a and await meet(team.agents)) or changed or team.mcp_version != self.mcp.version:
+            team.mcp_version = self.mcp.version
             team.forget()
 
     async def open(self) -> None:

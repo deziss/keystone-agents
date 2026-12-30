@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from keystone.core.depth import depth_named
 from keystone.core.principal import Principal, thread_key
 from keystone.server.capabilities import CHAT, STEERING, requires
-from keystone.server.config import ServerConfig, one_of
+from keystone.server.config import ServerConfig, one_of, served_agents
 from keystone.server.errors import Refused, checked_text
 from keystone.server.queue import Queues
 from keystone.server.reaching import Reach
@@ -88,7 +88,7 @@ def thread_routes(app: FastAPI, reach: Reach, runs: RunRegistry, queues: Queues,
         return {"stopped": await reach.stop_call(thread_key(principal, thread_id), call_id)}
 
 
-def queue_routes(app: FastAPI, reach: Reach, queues: Queues, config: ServerConfig, served: list[str]) -> None:
+def queue_routes(app: FastAPI, reach: Reach, queues: Queues, config: ServerConfig) -> None:
     """The thread's queue: what waits for the running question to end, and messages nobody read."""
 
     @app.get("/threads/{thread_id}/queue")
@@ -97,7 +97,7 @@ def queue_routes(app: FastAPI, reach: Reach, queues: Queues, config: ServerConfi
 
     @app.post("/threads/{thread_id}/queue")
     async def enqueue(thread_id: str, body: QueueRequest, principal: Chat) -> dict[str, Any]:
-        agent = one_of(served, body.agent)
+        agent = one_of(served_agents(app.state.keystone, config), body.agent)
         thread = thread_key(principal, thread_id)
         depth_named(app.state.keystone.builder.depths, body.depth)
         item, place = await queues.add(thread, checked_text(body.text, config.max_question_chars), agent=agent,

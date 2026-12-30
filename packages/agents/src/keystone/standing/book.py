@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
 
-from keystone.core.check import team
 from keystone.core.depth import NORMAL, depth_named
 from keystone.core.errors import KeystoneError, NotFoundError, described, existing
 from keystone.core.hashing import new_id
@@ -24,7 +23,7 @@ from keystone.core.principal import Principal, kept_person, owner_of, person_of,
 from keystone.core.project import settings_of
 from keystone.core.results import utcnow
 from keystone.core.run import RunContext
-from keystone.core.specs import AgentSpec, GraphSpec, RemoteSpec
+from keystone.core.specs import AgentSpec
 from keystone.core.standing import (
     Cause,
     News,
@@ -43,6 +42,7 @@ from keystone.core.words import phrase
 from keystone.standing.config import StandingConfig
 from keystone.standing.ended import WorkEnded, set_up
 from keystone.standing.hooks import WebhookTrigger, is_signed, new_secret, with_call
+from keystone.standing.members import free_members
 from keystone.standing.needs import Check, checked_needs, own_checks
 from keystone.standing.propose import propose_tool
 from keystone.standing.reading import person_for, read_as
@@ -569,11 +569,6 @@ class Standing:
                     await told
             except Exception:
                 log.exception("the news of standing agent %s was not passed on", agent.id)
-
-
-def free_members(entry: str, agents: Mapping[str, AgentSpec]) -> list[str]:
-    """Who in an agent's team can't be kept from acting: their graphs are not made here."""
-    return [s.name for s in team(entry, dict(agents)) if isinstance(s, GraphSpec | RemoteSpec)]
 
 
 def entries_of(keystone: Keystone, config: StandingConfig) -> list[str]:

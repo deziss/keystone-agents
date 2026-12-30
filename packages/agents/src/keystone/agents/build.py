@@ -91,6 +91,8 @@ class Builder:
     extra_tools: list[Extra] = field(default_factory=list)
     extra_middleware: list[Extra] = field(default_factory=list)
     mcp: McpClient | None = None
+    mcp_version: int = 0
+    """The `McpClient.version` that its graphs were made with."""
     features: Features = field(default_factory=Features)
     depths: DepthSection = field(default_factory=dict)
     fresh: Callable[[], RunContext] | None = None

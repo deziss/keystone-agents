@@ -69,7 +69,8 @@ class FeedbackConfig(Strict):
     """Thumbs, notes and problem reports on answers."""
 
     readers: list[str] = Field(default_factory=list, description=(
-        "roles that may read reported and badly rated answers of everybody (none: nobody may)"))
+        "roles that may read what everybody in their workspace asked and was answered, and what people and judges "
+        "found wrong with it, without who asked (none: nobody may)"))
     keep_days: int = Field(default=90, ge=1, description="days an answer and its scores are kept")
     tell_agents: bool = Field(default=False, description=(
         "what a person writes against an answer goes along with their next question in that chat"))

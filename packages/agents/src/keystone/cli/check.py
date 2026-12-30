@@ -14,6 +14,7 @@ from keystone.agents import Keystone
 from keystone.brief import brief_problems
 from keystone.cli.extras import extra_problems
 from keystone.connectors import connector_problems
+from keystone.connectors.servers import follow_servers
 from keystone.core.errors import ConfigError, KeystoneError, Problem
 from keystone.core.project import load_project
 from keystone.observability import observability_problems
@@ -65,6 +66,7 @@ def said_plainly() -> Iterator[None]:
 def with_keystone(ks: Keystone, use: Callable[[Keystone], Awaitable[T]]) -> T:
     """What `use` finds, with the agents as they are now; the Keystone is closed afterwards."""
     async def used() -> T:
+        follow_servers(ks)
         try:
             await ks.refresh()
             return await use(ks)

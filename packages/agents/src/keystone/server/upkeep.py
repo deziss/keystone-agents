@@ -31,7 +31,9 @@ async def _ends(before: list[BaseEvent], code: str, words: str) -> AsyncIterator
 
 
 class Upkeep:
-    def __init__(self, runs: RunRegistry, queues: Queues, go_on: GoOn, agents: Sequence[str]) -> None:
+    def __init__(self, runs: RunRegistry, queues: Queues, go_on: GoOn,
+                 agents: Callable[[], Awaitable[Sequence[str]]]) -> None:
+        """`agents` names those whose runs this server takes over."""
         self.runs = runs
         self.queues = queues
         self.go_on = go_on
@@ -73,7 +75,7 @@ class Upkeep:
         await self.runs.record_ends()
         if self.runs.stopping:
             return
-        for record in await records.adopt(self.agents):
+        for record in await records.adopt(await self.agents()):
             await self._take_over(record)
         await records.tidy(self.runs.retain_seconds)
         for thread in await self.queues.store.ready():

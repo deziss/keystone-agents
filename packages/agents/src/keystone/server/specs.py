@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exception_handlers import http_exception_handler
 from pydantic import BaseModel, Field
 
+from keystone.core.depth import depth_named
 from keystone.core.errors import ConfigError, NotFoundError, Problem
 from keystone.core.principal import Principal
 from keystone.core.specdoc import Change, changes, shown_doc, spec_doc
@@ -17,7 +18,8 @@ from keystone.core.specs import AgentSpec
 from keystone.core.specstore import FILES, SpecChangedError, SpecRefusedError, SpecVersion
 from keystone.server.capabilities import AGENT_EDITING, requires
 from keystone.server.drafts import read_draft
-from keystone.server.errors import Refused, refusal
+from keystone.server.errors import Refused, checked_text, refusal, refuse_with
+from keystone.standing.trying import CantTryError, Tried, draft_tried
 
 if TYPE_CHECKING:
     from keystone.agents import Keystone
@@ -29,6 +31,12 @@ Note = Annotated[str | None, Field(max_length=4_000)]
 class Draft(BaseModel):
     name: str
     spec: dict[str, Any]
+
+
+class Try(Draft):
+    question: str
+    depth: str | None = None
+    """A step of the project's `depth:`."""
 
 
 class Edit(BaseModel):
@@ -87,6 +95,7 @@ def _clean(note: str | None) -> str | None:
 def spec_routes(app: FastAPI, keystone: Keystone) -> None:
     app.add_exception_handler(SpecRefusedError, _refused)
     app.add_exception_handler(SpecChangedError, _refused)
+    refuse_with(app, 422, CantTryError)
     _read_routes(app, keystone)
 
     async def draft(name: str, document: dict[str, Any]) -> tuple[AgentSpec | None, list[Problem]]:
@@ -100,6 +109,17 @@ def spec_routes(app: FastAPI, keystone: Keystone) -> None:
         now = keystone.agents.get(body.name)
         differs: list[Change] = changes(now, spec) if now is not None and spec is not None else []
         return {"ok": not problems, "problems": [_problem(p) for p in problems], "changes": differs}
+
+    @app.post("/agents/specs/try")
+    async def try_out(body: Try, person: Editor) -> Tried:
+        """A draft answers one question, asked by its editor. Neither the draft nor the chat is kept; what it would
+        change or send is listed, not done."""
+        question = checked_text(body.question, app.state.config.max_question_chars)
+        depth_named(keystone.builder.depths, body.depth)
+        spec, problems = await draft(body.name, body.spec)
+        if spec is None or problems:
+            raise SpecRefusedError(f"agent '{body.name}' was not tried: {len(problems)} problem(s)", problems=problems)
+        return await draft_tried(keystone, person, spec, question, body.depth)
 
     @app.put("/agents/specs/{name}")
     async def save(name: str, body: Edit, person: Editor) -> dict[str, Any]:

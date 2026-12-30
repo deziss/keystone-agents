@@ -45,12 +45,17 @@ def definition(tool: BaseTool) -> Definition:
 
 
 class Accepted:
-    """The project's lock file. A server that isn't in it is not held to anything."""
+    """The project's lock file. A server that isn't in it is not held to anything. `running`: what was accepted of
+    servers added while the app runs, which is kept with them; those are held to it from the start."""
 
     def __init__(self, root: Path) -> None:
         self.path = root / LOCK
+        self.running: Lock = {}
 
     def read(self) -> Lock:
+        return self._of_files() | self.running
+
+    def _of_files(self) -> Lock:
         if not self.path.is_file():
             return {}
         try:
@@ -82,7 +87,7 @@ class Accepted:
 
     def accept(self, server: str, tools: Iterable[BaseTool]) -> None:
         """Keep these tools as they are now, and forget those the server no longer has."""
-        held = {**self.read(), server: {t.name: definition(t) for t in tools}}
+        held = {**self._of_files(), server: {t.name: definition(t) for t in tools}}
         plain = {name: {tool: d.model_dump() for tool, d in sorted(of.items())} for name, of in sorted(held.items())}
         self.path.write_text(json.dumps(plain, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -95,8 +100,9 @@ class Accepted:
                             server, server, server)
             return tools
         states = self.states(server, tools)
+        look = f"`POST /mcp/servers/{server}/test`" if server in self.running else f"`keystone mcp tools {server}`"
         for name, state in states.items():
             if state in ("changed", "new"):
                 log.warning("the tool '%s' of the MCP server '%s' is left out: it is %s since its tools were accepted "
-                            "(`keystone mcp tools %s` shows it)", name, server, state, server)
+                            "(%s shows it)", name, server, state, look)
         return [t for t in tools if states[t.name] == "accepted"]

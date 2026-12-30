@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable, Hashable
+from collections.abc import Awaitable, Callable, Collection, Hashable
 
 from keystone.core.errors import ConfigError
 from keystone.core.http import apart, refused_with, root_errors
@@ -48,6 +48,12 @@ class Away:
     def returned(self, key: Hashable) -> None:
         self._asked.pop(key, None)
         self._back |= self.errors.pop(key, None) is not None
+
+    def forget(self, servers: Collection[str]) -> None:
+        """What was known of these holds no more: they were changed."""
+        for known in (self.errors, self._asked):
+            for key in [k for k in known if isinstance(k, tuple) and k[0] in servers]:
+                known.pop(key, None)
 
     def any_back(self) -> bool:
         """Whether one that was away has returned since this was last asked."""

@@ -913,7 +913,7 @@ By name. What is different for the agent that is asked and for its whole team.
 | `logs.file` | text |  | write to this file, a new one each day (default: stderr) |
 | `logs.keep_days` | whole number | `14` | days of log files that are kept |
 | `feedback` | settings |  | thumbs, notes and problem reports on answers |
-| `feedback.readers` | list of text |  | roles that may read reported and badly rated answers of everybody (none: nobody may) |
+| `feedback.readers` | list of text |  | roles that may read what everybody in their workspace asked and was answered, and what people and judges found wrong with it, without who asked (none: nobody may) |
 | `feedback.keep_days` | whole number | `90` | days an answer and its scores are kept |
 | `feedback.tell_agents` | true · false | `false` | what a person writes against an answer goes along with their next question in that chat |
 | `judges` | settings |  | models that grade a share of the runs |
@@ -948,10 +948,12 @@ By name. What is different for the agent that is asked and for its whole team.
 | `host` | text | `127.0.0.1` | address it listens on |
 | `port` | whole number | `8000` | port it listens on |
 | `agents` | list of text |  | agents served over AG-UI (default: the entry agents) |
+| `serve_saved` | true · false | `false` | agents made while the server runs (`PUT /agents/specs/{name}`) are served too, to everybody, from the moment they are saved until they are deleted (default: only those above) |
 | `auth` | `dev` · `{impl: pkg.mod:obj}` | `dev` | `dev` (who you say you are: never in production) or `{impl: pkg.mod:Provider}` |
 | `cors_origins` | list of text |  | web origins that may call it from a browser; `*` is any, which then can't send the person's cookies |
 | `feature_roles` | map |  | feature id → roles that may use it (any one is enough); unlisted: all |
 | `agent_editors` | list of text |  | roles that may read, change and roll back agents while the server runs (none: nobody may) |
+| `mcp_editors` | list of text |  | roles that may add, change and remove MCP servers while the server runs, and so say which addresses it calls and with which secrets (none: nobody may). The same on every server that shares the database |
 | `max_request_bytes` | whole number |  | size of one request (default: room for the largest file a chat may take) |
 | `max_question_chars` | whole number | `20000` | length of one question; a longer one is refused, never cut |
 | `title_model` | text |  | the model that names chats, from their first questions (default: the default model); `off`: a chat is called by its first question |

@@ -116,7 +116,7 @@ from keystone.server.chat_apps import chat_app_routes
 from keystone.server.chat_state import depth_asked, handed_to, newest_question, still_waits
 from keystone.server.chats import Chats, chat_routes
 from keystone.server.computer import computer_routes
-from keystone.server.config import ServerConfig, one_of, served_agents, server_config
+from keystone.server.config import ServerConfig, one_of, saved_agents, served_agents, server_config
 from keystone.server.connectors import connector_routes
 from keystone.server.did import did_routes
 from keystone.server.errors import Refused, checked_text, no_model, refuse_alike, refuse_with
@@ -125,6 +125,7 @@ from keystone.server.files import artifact_routes, attachment_routes, keep_sent_
 from keystone.server.folder import folder_routes
 from keystone.server.guard import Guard
 from keystone.server.improvements import improvement_routes
+from keystone.server.mcp_servers import mcp_server_routes
 from keystone.server.memory import memory_routes
 from keystone.server.notes import note_routes
 from keystone.server.notices import notice_routes
@@ -132,12 +133,14 @@ from keystone.server.observed import observed_app
 from keystone.server.own_agents import own_agent_routes
 from keystone.server.pace import Pace
 from keystone.server.pages import page_routes
+from keystone.server.parts import part_routes
 from keystone.server.pausing import pausing_routes
 from keystone.server.preferences import preference_routes
 from keystone.server.queue import Queues
 from keystone.server.reaching import Reach
 from keystone.server.requests import request_routes
 from keystone.server.rules import rule_routes
+from keystone.server.run_history import run_history_routes
 from keystone.server.runs import RunRegistry
 from keystone.server.searching import Search
 from keystone.server.shares import share_routes
@@ -186,6 +189,7 @@ def _workspace_routes(app: FastAPI, keystone: Keystone, chats: Chats, reach: Rea
     todo_routes(app, keystone, chats)
     folder_routes(app, keystone)
     feedback_routes(app, keystone)
+    run_history_routes(app, keystone)
     connector_routes(app, keystone)
     waits = waiting_routes(app, keystone, chats)
     activity_routes(app, keystone, chats, waits)
@@ -205,7 +209,7 @@ def _workspace_routes(app: FastAPI, keystone: Keystone, chats: Chats, reach: Rea
 def create_app(keystone: Keystone, config: ServerConfig | None = None, *, auth: AuthProvider | None = None) -> FastAPI:
     config = config or server_config(keystone)
     provider = auth or auth_provider(config)
-    served = served_agents(keystone, config)
+    served_agents(keystone, config)  # a name that is wrong is told now
     records = RunRecords(keystone.storage, lost_after=config.take_over_seconds) if keystone.storage else None
     runs = RunRegistry(retain_seconds=config.keep_runs_seconds, keepalive_seconds=config.keepalive_seconds,
                        stop_seconds=config.stop_seconds, records=records,
@@ -239,7 +243,7 @@ def create_app(keystone: Keystone, config: ServerConfig | None = None, *, auth: 
     app.state.pace = Pace(config.limits.requests_per_minute, LastingPace(records.storage) if records else PaceHere())
     app.state.keystone, app.state.config = keystone, config
 
-    _info_routes(app, keystone, config, served)
+    _info_routes(app, keystone, config)
 
     starts = Starts(keystone, runs, provider, interrupt_outcome=config.interrupt_outcome)
     queues = Queues(runs, starts.queued, most=config.max_queued, again=starts.person,
@@ -248,28 +252,37 @@ def create_app(keystone: Keystone, config: ServerConfig | None = None, *, auth: 
     chats = Chats(keystone, runs, queues, reach, LastingChats(records.storage) if records else ChatsHere(),
                   None if config.title_model == "off" else Titles(keystone, config.title_model))
     starts.chats = app.state.chats = chats
-    app.state.upkeep = Upkeep(runs, queues, starts.again, [*{*served, *_served_to_others(app, starts)}])
+    others = _served_to_others(app, starts)
 
-    _question_route(app, chats, starts, served)
+    async def worked_with() -> list[str]:
+        """Whose runs this server goes on with. Those of an agent that was deleted meanwhile are its to end."""
+        if config.serve_saved:
+            await keystone.refresh()
+            return [*{*served_agents(keystone, config), *others, *saved_agents(keystone)}]
+        return [*{*served_agents(keystone, config), *others}]
+
+    app.state.upkeep = Upkeep(runs, queues, starts.again, worked_with)
+
+    _question_route(app, chats, starts)
     chat_routes(app, chats, Search(chats, keep=config.search_chats).find)
     assistant_routes(app, keystone, chats)
     thread_routes(app, reach, runs, queues, config)
     _kept_routes(app, keystone, config)
     app.state.clock = standing_routes(app, keystone, config, starts, reach)
     chores += _workspace_routes(app, keystone, chats, reach, starts)
-    queue_routes(app, reach, queues, config, served)
+    queue_routes(app, reach, queues, config)
     app.state.chat_apps, app.state.calls = chat_app_routes(app, starts, reach), call_routes(app, starts, reach)
     for own in config.routes:
         import_object(own)(app, keystone)
     return app
 
 
-def _question_route(app: FastAPI, chats: Chats, starts: Starts, served: list[str]) -> None:
+def _question_route(app: FastAPI, chats: Chats, starts: Starts) -> None:
     keystone, runs, config = chats.keystone, chats.runs, app.state.config
 
     @app.post("/agents/{name}")
     async def run(name: str, input_data: RunAgentInput, request: Request, principal: Chat) -> StreamingResponse:
-        one_of(served, name)
+        one_of(served_agents(keystone, config), name)
         if await keystone.model_down(name):
             raise no_model()
         await chats.refuse_deleted(principal, input_data.thread_id)
@@ -287,10 +300,11 @@ def _question_route(app: FastAPI, chats: Chats, starts: Starts, served: list[str
 
 def _kept_routes(app: FastAPI, keystone: Keystone, config: ServerConfig) -> None:
     """What is kept beside the chats."""
-    for routes in (attachment_routes, artifact_routes, page_routes, request_routes, rule_routes, spec_routes,
-                   improvement_routes, computer_routes, speech_routes, spending_routes):
+    for routes in (attachment_routes, artifact_routes, page_routes, request_routes, rule_routes, part_routes,
+                   spec_routes, improvement_routes, computer_routes, speech_routes, spending_routes):
         routes(app, keystone)
     memory_routes(app, keystone, config)
+    mcp_server_routes(app, keystone, config)
 
 
 def _served_to_others(app: FastAPI, starts: Starts) -> list[str]:
@@ -311,16 +325,16 @@ async def _up_to_date(keystone: Keystone) -> None:
         log.warning("whether agents were edited could not be read: %s", exc)
 
 
-def _info_routes(app: FastAPI, keystone: Keystone, config: ServerConfig, served: list[str]) -> None:
+def _info_routes(app: FastAPI, keystone: Keystone, config: ServerConfig) -> None:
     """What this server is and whether it can work now."""
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
-        return {"status": "ok", "agents": served}
+        return {"status": "ok", "agents": served_agents(keystone, config)}
 
     @app.get("/ready")
     async def ready() -> JSONResponse:
-        down = [name for name in served if await keystone.model_down(name)]
+        down = [name for name in served_agents(keystone, config) if await keystone.model_down(name)]
         lost = keystone.storage is not None and not await keystone.storage.ping()
         status = "stopping" if app.state.runs.stopping else "storage_down" if lost else "model_down" if down else "ok"
         return JSONResponse({"status": status, "agents_down": down}, 200 if status == "ok" else 503)
@@ -334,7 +348,7 @@ def _info_routes(app: FastAPI, keystone: Keystone, config: ServerConfig, served:
     async def agents(_: Person) -> list[dict[str, Any]]:
         await _up_to_date(keystone)
         listed = []
-        for name in served:
+        for name in served_agents(keystone, config):
             spec = keystone.agent(name)
             listed.append({"name": name, "label": keystone.label(name), "description": spec.description,
                            "kind": spec.kind, "path": f"/agents/{name}", "role": spec.role,
