@@ -24,6 +24,8 @@ class Step(BaseModel):
     """The model's server didn't answer this call."""
     given: bool = False
     """The case gave the result; the tool itself did not run."""
+    noted: bool = False
+    """It would have changed something, and was written down instead (`keystone.evals.drafts`)."""
     returned: str = ""
     """The start of what the tool answered, as the agent read it."""
     id: str = ""

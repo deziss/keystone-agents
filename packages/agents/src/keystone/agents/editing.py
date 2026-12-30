@@ -5,7 +5,7 @@ began with."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 
 from keystone.agents.build import Builder
@@ -14,7 +14,7 @@ from keystone.core.check import flatten, is_prompt_file
 from keystone.core.errors import Location, Problem, described
 from keystone.core.specdoc import Change, changes
 from keystone.core.specs import AgentSpec
-from keystone.core.specstore import SpecRegistry, SpecVersion
+from keystone.core.specstore import SpecRefusedError, SpecRegistry, SpecVersion
 from keystone.mcp.client import McpClient
 
 
@@ -41,6 +41,9 @@ class Editing:
     mcp: McpClient
     follows: list[Callable[[], Awaitable[bool]]]
     """Each asked before a question whether something beside the agents was changed that they are made with."""
+    before_save: list[Callable[[AgentSpec], Awaitable[Sequence[Problem]]]]
+    """Each asked before a new version of an agent is saved: what it answers is why it is refused. An earlier version
+    can be brought back whatever they say."""
 
     async def open(self) -> None:
         raise NotImplementedError
@@ -86,7 +89,10 @@ class Editing:
         """Check and swap in a new version of an agent; the next question uses it, running ones finish on the old.
         `based_on`: the number of the version it was made from; refused if somebody saved another since."""
         await self.open()
-        saved = await self.registry.save(with_prompts(spec, self.builder.root), by=by, note=note, based_on=based_on)
+        spec = with_prompts(spec, self.builder.root)
+        if problems := [p for asked in self.before_save for p in await asked(spec)]:
+            raise SpecRefusedError(f"agent '{spec.name}' was not saved: {len(problems)} problem(s)", problems=problems)
+        saved = await self.registry.save(spec, by=by, note=note, based_on=based_on)
         await self.refresh()
         return saved
 

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
 
+from keystone.agents.unattended import free_members
 from keystone.core.depth import NORMAL, depth_named
 from keystone.core.errors import KeystoneError, NotFoundError, described, existing
 from keystone.core.hashing import new_id
@@ -42,7 +43,6 @@ from keystone.core.words import phrase
 from keystone.standing.config import StandingConfig
 from keystone.standing.ended import WorkEnded, set_up
 from keystone.standing.hooks import WebhookTrigger, is_signed, new_secret, with_call
-from keystone.standing.members import free_members
 from keystone.standing.needs import Check, checked_needs, own_checks
 from keystone.standing.propose import propose_tool
 from keystone.standing.reading import person_for, read_as

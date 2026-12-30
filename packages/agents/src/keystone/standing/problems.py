@@ -5,13 +5,13 @@ from __future__ import annotations
 import inspect
 from typing import TYPE_CHECKING
 
+from keystone.agents.unattended import free_members
 from keystone.core.check import team, using
 from keystone.core.errors import KeystoneError, Problem, setting_problem
 from keystone.core.plugins import import_object
 from keystone.core.project import settings_of
 from keystone.standing.book import entries_of
 from keystone.standing.config import StandingConfig
-from keystone.standing.members import free_members
 from keystone.standing.triggers import OURS, Trigger
 from keystone.tools import PROPOSE_STANDING
 

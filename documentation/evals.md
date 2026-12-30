@@ -173,11 +173,17 @@ decision = accept(before, results)      # decision.verdict, decision.why; true o
 
 | Part | Ours | Another library's | Your own |
 |---|---|---|---|
-| What is asked | `Local(ks)`, `Server(url)` | `Function(ask)` around a graph of any framework | the `Target` protocol |
+| What is asked | `Local(ks)`, `Server(url)`, `Drafted.of(ks, spec, person)` | `Function(ask)` around a graph of any framework | the `Target` protocol |
 | A check | `expect` | `checks: [{evaluator: {impl: "openevals:create_trajectory_match_evaluator", config: {trajectory_match_mode: superset}}, outputs: messages, expected: [...]}]` | `checks: ["my_project.checks:polite"]`: gets the `Conversation`, returns true, false or what is wrong |
 | The judge | `ModelJudge` | through `checks` | the `Judge` protocol |
 | The played person | `ModelPerson` | | the `PlayedPerson` protocol |
 | A way to attack | seven styles | | `ATTACK_STYLES.register("mine", "... {wants} ...")` |
+
+## A draft, while the app runs
+
+`await Drafted.of(ks, spec, person)` is a target for one version of an agent inside the running app: a draft nobody saved, an earlier version, or the one in use. It is asked with the roles and scopes of `person`, as somebody who exists for that run only. What it reads is real, or what the case gives in `results`. What would change or send something is noted and not done: `path.tools` counts it, and `approval` counts what would have waited for a yes. Cases with `user`, `replies`, `approve`, `files`, `remembers` or `attack` are skipped.
+
+To let tests decide what may be saved, add to `ks.before_save` a function that gets the new version and returns the problems with it. Bringing an earlier version back is never refused.
 
 ## How the numbers are made
 
