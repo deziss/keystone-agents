@@ -10,6 +10,7 @@ from langchain_core.messages import BaseMessage, HumanMessage
 from langchain_core.tools import StructuredTool
 
 from keystone.agents import Keystone, reading
+from keystone.core.errors import KeystoneError
 from keystone.core.events import Event, subscribe
 from keystone.core.research import ResearchSettings
 from keystone.core.specs import Worker
@@ -177,3 +178,12 @@ async def test_a_site_that_lets_no_program_in_is_not_read_unless_it_agreed() -> 
         await read(robots=True)
     assert asked == [("/hours", "my-library/1.0"), ("/robots.txt", "my-library/1.0")]
     assert (await read(robots=True, agreed_sites=["127.0.0.1"])).passages == ["Open."]
+
+
+async def test_the_addresses_where_clouds_hand_out_keys_are_never_read() -> None:
+    config = FetchConfig(allow_networks=["0.0.0.0/0"])
+    reader = PageReader(config, httpx.MockTransport(lambda _: httpx.Response(200, text="key", headers={
+        "content-type": "text/plain"})))
+    for address in ("168.63.129.16", "169.254.169.254", "100.100.100.200"):
+        with pytest.raises(KeystoneError, match="private or local"):
+            await reader.read(f"http://{address}/")

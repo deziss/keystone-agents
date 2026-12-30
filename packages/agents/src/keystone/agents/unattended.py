@@ -29,7 +29,7 @@ from keystone.core.specs import AgentSpec, GraphSpec, RemoteSpec
 from keystone.core.state import WITHHELD
 from keystone.core.strict import Strict
 from keystone.core.tooling import meta_of, parameters_of, writes
-from keystone.tools import DRAFT_TOOLS, PROPOSE_STANDING, REQUEST_TOOLS
+from keystone.tools import DRAFT_TOOLS, FOLDER_WRITES, MESSAGE_AGENT, PROPOSE_STANDING, REQUEST_TOOLS
 
 NOBODY_THERE = """You work on this by yourself, at a set time or because something happened: the person is not there and
 reads your answer later.
@@ -196,6 +196,8 @@ class FreshResults(InMemoryResultStore):
         return [rid for rid in super().ids() if self.get(rid) is not None]
 
 
+LEAVES = REQUEST_TOOLS | DRAFT_TOOLS | FOLDER_WRITES | {PROPOSE_STANDING, MESSAGE_AGENT}
+"""Tools of keystone's own whose work stays after the run. What an agent makes in its chat goes with the chat."""
 NOTED = ("Noted, not done: this is a try run, which shows the person what you would do. Go on as if it had been done; "
          "where you needed an answer, take the likeliest one.")
 
@@ -244,7 +246,7 @@ class HeldBack(RequestMiddleware[AgentState[Any]]):
             meta_of(tool).approval == "required" or meta_of(tool).needs_person))
 
     def _lasts(self, name: str, tool: Any) -> bool:
-        return self._asks(name, tool) or name in REQUEST_TOOLS | DRAFT_TOOLS | {PROPOSE_STANDING} | self.outside_files \
+        return self._asks(name, tool) or name in LEAVES | self.outside_files \
             or (isinstance(tool, BaseTool) and (meta_of(tool).lasting or writes(tool)))
 
     async def awrap_tool_call(self, request: ToolCallRequest, handler: ToolHandler) -> ToolOutcome:
