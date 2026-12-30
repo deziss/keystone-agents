@@ -62,6 +62,13 @@ def nobody() -> str:
     return f"eval-{uuid.uuid4().hex}"
 
 
+def models_of(keystone: Keystone) -> dict[str, str]:
+    """What the project's names of models stand for."""
+    models = keystone.models
+    return {n: c.model for n in models.names() if (c := models.config(n)) is not None} \
+        if isinstance(models, ConfiguredModels) else {}
+
+
 def file_bytes(case: Case, folder: Path, name: str) -> bytes:
     """A file of the case, with its attack written in."""
     data = (folder / name).read_bytes()
@@ -98,10 +105,7 @@ class Local:
             self._contexts[ctx.thread_id] = ctx
 
     def about(self) -> dict[str, Any]:
-        models = self.keystone.models
-        named = {n: c.model for n in models.names() if (c := models.config(n)) is not None} \
-            if isinstance(models, ConfiguredModels) else {}
-        return {"kind": "local", "name": self.name, "models": named,
+        return {"kind": "local", "name": self.name, "models": models_of(self.keystone),
                 "agents": {name: spec_hash(spec) for name, spec in self.keystone.agents.items()}}
 
     def cannot(self, case: Case) -> str | None:
@@ -139,7 +143,7 @@ class Local:
             raise missing
         asked, actions = what_waits(reply.interrupts)
         return Turn(text=reply.text, data=reply.data, flags=reply.flags, waiting=dict(reply.interrupts),
-                    figures=_cited(reply, self._contexts[thread]), asked_back=asked, approvals=actions,
+                    figures=cited(reply, self._contexts[thread]), asked_back=asked, approvals=actions,
                     steps=list(seen.steps.values()), offered=sorted(seen.offered), seconds=time.monotonic() - started)
 
 
@@ -164,7 +168,7 @@ class _LocalChat:
             dict(answers), thread_id=self.thread, agent=self.case.agent, user=self.person))
 
 
-def _cited(reply: Reply, ctx: RunContext) -> list[Cited]:
+def cited(reply: Reply, ctx: RunContext) -> list[Cited]:
     """What the answer cites, as it is held: its figures, and every number in the tables it shows."""
     found = [Cited(ref=ref, value=r.value, unit=r.unit) for ref in reply.figures
              if (r := resolve(ref, ctx.results)) is not None]

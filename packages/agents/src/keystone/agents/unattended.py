@@ -6,7 +6,7 @@ it gives is read anew. And its model calls let those of people go first."""
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
@@ -18,11 +18,14 @@ from langchain_core.tools import BaseTool
 from pydantic import AwareDatetime, Field
 
 from keystone.agents.filling import fill
+from keystone.core.check import team
+from keystone.core.errors import KeystoneError
 from keystone.core.fencing import fence
 from keystone.core.holding import hold, view_of
 from keystone.core.middleware import RequestMiddleware, ToolHandler, ToolOutcome, not_run, offered
 from keystone.core.results import InMemoryResultStore, Result
 from keystone.core.run import UNATTENDED, RunContext, current
+from keystone.core.specs import AgentSpec, GraphSpec, RemoteSpec
 from keystone.core.state import WITHHELD
 from keystone.core.strict import Strict
 from keystone.core.tooling import meta_of, parameters_of, writes
@@ -57,7 +60,18 @@ FEWER = """The person asked for fewer messages of the kinds listed below. Leave 
 your whole answer is: {token}"""
 
 
+def free_members(entry: str, agents: Mapping[str, AgentSpec]) -> list[str]:
+    """Who in an agent's team can't be kept from acting while nobody is there, or while something is tried out: their
+    graphs are not made here."""
+    return [s.name for s in team(entry, dict(agents)) if isinstance(s, GraphSpec | RemoteSpec)]
+
+
+class CantTryError(KeystoneError):
+    code = "agent.cant_be_tried"
+
+
 TRIED = "tried"
+DRAFT = "Somebody tries out how it would be changed."
 MOST_NOTED = 100
 
 

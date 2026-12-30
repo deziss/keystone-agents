@@ -24,6 +24,7 @@ from keystone.evals.comparing import Comparison, Decision, accept, compare
 from keystone.evals.config import EvalsConfig
 from keystone.evals.conversation import Conversation, Step, Turn
 from keystone.evals.custom import Evaluator
+from keystone.evals.drafts import Drafted
 from keystone.evals.judge import Judge, Judged, ModelJudge
 from keystone.evals.people import ModelPerson, NextWords, PlayedPerson
 from keystone.evals.remote import Server
@@ -42,6 +43,7 @@ __all__ = [
     "Comparison",
     "Conversation",
     "Decision",
+    "Drafted",
     "EvalsConfig",
     "Evaluation",
     "Evaluator",

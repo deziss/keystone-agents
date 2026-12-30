@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exception_handlers import http_exception_handler
 from pydantic import BaseModel, Field
 
+from keystone.agents.unattended import CantTryError
 from keystone.core.depth import depth_named
 from keystone.core.errors import ConfigError, NotFoundError, Problem
 from keystone.core.principal import Principal
@@ -19,7 +20,7 @@ from keystone.core.specstore import FILES, SpecChangedError, SpecRefusedError, S
 from keystone.server.capabilities import AGENT_EDITING, requires
 from keystone.server.drafts import read_draft
 from keystone.server.errors import Refused, checked_text, refusal, refuse_with
-from keystone.standing.trying import CantTryError, Tried, draft_tried
+from keystone.standing.trying import Tried, draft_tried
 
 if TYPE_CHECKING:
     from keystone.agents import Keystone

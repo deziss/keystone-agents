@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel, Field
 
 from keystone.agents.editions import DRAFTED
-from keystone.agents.unattended import TRIED, Unattended
-from keystone.core.errors import KeystoneError, told
+from keystone.agents.unattended import DRAFT, TRIED, CantTryError, Unattended, free_members
+from keystone.core.errors import told
 from keystone.core.hashing import new_id
 from keystone.core.principal import thread_key
 from keystone.core.results import utcnow
@@ -18,7 +18,6 @@ from keystone.core.run import RunContext
 from keystone.core.specs import AgentSpec
 from keystone.core.standing import StandingAgent, StandingStateError
 from keystone.core.words import phrase
-from keystone.standing.members import free_members
 from keystone.standing.reading import day_at
 
 if TYPE_CHECKING:
@@ -28,7 +27,6 @@ if TYPE_CHECKING:
     from keystone.standing.book import Standing
 
 WHY = "Its person tries out what it does."
-DRAFT = "Somebody tries out how it would be changed."
 NOTHING = phrase("It would have changed or sent nothing.")
 WOULD = phrase("It would have done {n} things. None of them was done:")
 ONE = phrase("It would have done one thing. It was not done:")
@@ -41,10 +39,6 @@ TRYING = "trying_out"
 they may have (`server.limits.runs_at_once`)."""
 INSTEAD_OF = "instead_of_chat"
 """The service with the chat (its stored thread) that a try run works as if it were in."""
-
-
-class CantTryError(KeystoneError):
-    code = "agent.cant_be_tried"
 
 
 class Would(BaseModel):
