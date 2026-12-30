@@ -7,13 +7,19 @@ import pytest
 from langchain_core.tools import tool as plain
 
 from keystone.agents import Keystone
+from keystone.channels import Channels
 from keystone.core.errors import Problem
+from keystone.core.events import subscribe
 from keystone.core.principal import Principal
 from keystone.core.specs import AgentSpec, Worker
 from keystone.core.specstore import SpecRefusedError
 from keystone.core.tooling import with_meta
 from keystone.evals import Drafted, Evaluation, Suite, run_sides, run_suite
+from keystone.folder import Folder
 from keystone.models.scripted import ScriptedChatModel, call
+from keystone.own_agents import OwnAgents
+from keystone.standing import Standing
+from keystone.standing.trying import draft_tried
 
 ED = Principal(user_id="ed", roles=frozenset({"keeper"}))
 SENT: list[str] = []
@@ -148,3 +154,42 @@ async def test_a_save_can_be_refused_and_going_back_can_not() -> None:
     assert keystone.agents["clerk"].prompt == "Fine words."
     await keystone.roll_back("clerk", 0)
     assert [str(s.prompt) for s in asked] == ["Fine words.", "New words."]
+
+
+def files_in(folder: Path) -> list[str]:
+    return [str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_file()]
+
+
+@pytest.mark.parametrize("way", ["test", "try"])
+async def test_no_file_and_no_message_is_left(tmp_path: Path, way: str) -> None:
+    keystone = Keystone(
+        [Worker(name="clerk", description="d", report="text", role="assistant", tools=[
+            "save_data", "save_text", "change_text", "message_agent", "make_artifact"])],
+        models={"main": ScriptedChatModel(script=[
+            call("save_text", file="plan.md", text="A plan"),
+            call("save_data", result="{p1.rows}", file="loans.csv"),
+            call("change_text", file="plan.md", changes=[{"old": "", "new": "More"}]),
+            call("message_agent", to="Rose reader", message="Look again.", wants_answer=False),
+            call("make_artifact", kind="export", brief="Loans", rows=[{"branch": "North", "lent": 12}]),
+            "All done."])},
+        artifacts={"kinds": {"export": {}}}, root=tmp_path, entry=["clerk"])
+    Channels(keystone, {})
+    Standing(keystone, {})
+    Folder(keystone, {})
+    OwnAgents(keystone, {"entry": "clerk"})
+    made: list[str] = []
+    stop = subscribe(lambda event: made.append(event.type))
+    try:
+        if way == "try":
+            tried = await draft_tried(keystone, ED, keystone.agents["clerk"], "Save it: North 12")
+            noted, text = [w.tool for w in tried.would], tried.text
+        else:
+            side = await Drafted.of(keystone, keystone.agents["clerk"], ED)
+            found = await run_suite(suite({"ask": "Save it: North 12", "expect": {"contains": "done"}}), side)
+            noted, text = [s.name for s in found.runs[0].chat.of("tool") if s.noted], found.runs[0].chat.turns[0].text
+    finally:
+        stop()
+    assert noted == ["save_text", "save_data", "change_text", "message_agent"]
+    assert text == "All done."
+    assert "artifact.made" in made, "what it makes in the chat goes with the chat"
+    assert files_in(tmp_path) == []

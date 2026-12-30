@@ -23,7 +23,7 @@ from keystone.computer.image.link import Link
 from keystone.core.addresses import on_site
 from keystone.core.errors import PermissionDeniedError
 from keystone.core.folders import put_whole
-from keystone.core.http import public_address
+from keystone.core.http import NEVER, public_address
 
 log = logging.getLogger("keystone.computer")
 PORTS = frozenset({80, 443})
@@ -138,7 +138,7 @@ class Net:
                 not browser and not on_site(url, self.config.terminal_sites)):
             who = "this computer" if browser else "the terminal"
             raise PermissionDeniedError(f"{host} is not among the sites {who} may reach")
-        return public_address(url, allow_networks=self.config.allow_networks)
+        return public_address(url, allow_networks=self.config.allow_networks, never_networks=NEVER)
 
     def reached(self, url: str) -> bool:
         """Whether a page came from its site: where there was no way to it, what the browser shows under that address

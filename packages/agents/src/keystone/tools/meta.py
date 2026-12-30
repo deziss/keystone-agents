@@ -29,6 +29,8 @@ TODO_TOOLS = frozenset({ADD_TODO, TODOS, REPORT_TODO, CHANGE_TODO})
 
 FOLDER_TOOLS = frozenset({"save_data", "save_text", "change_text", "open_file", "list_files"})
 """Tools the `folder` feature switch takes away, made in `keystone.folder`."""
+FOLDER_WRITES = frozenset({"save_data", "save_text", "change_text"})
+"""Those that leave a file behind."""
 
 MAKE_AGENT, CHANGE_AGENT = "make_agent", "change_agent"
 MESSAGE_AGENT = "message_agent"

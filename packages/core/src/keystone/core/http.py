@@ -185,12 +185,12 @@ class GuardedTransport(httpx.AsyncBaseTransport):
 def client(*, timeout: float = 30.0, retries: int = 2, guard: bool = False, allow_networks: Iterable[str] = (),
            headers: dict[str, str] | None = None, base_url: str = "", transport: httpx.AsyncBaseTransport | None = None,
            follow: bool = True, **kwargs: Any) -> httpx.AsyncClient:
-    """An async HTTP client. `guard=True` for URLs chosen by a model or found in outside content; `transport` to
-    send somewhere other than the network (tests, an ASGI app); `follow=False` where a secret must not be led on to
-    another address."""
+    """An async HTTP client. `guard=True` for URLs chosen by a model or found in outside content, which never reach
+    `NEVER`, whatever `allow_networks` says; `transport` to send somewhere other than the network (tests, an ASGI app);
+    `follow=False` where a secret must not be led on to another address."""
     transport = transport or httpx.AsyncHTTPTransport(retries=retries)
     if guard:
-        transport = GuardedTransport(transport, allow_networks)
+        transport = GuardedTransport(transport, allow_networks, NEVER)
     return httpx.AsyncClient(timeout=timeout, transport=transport, headers=headers, base_url=base_url,
                              follow_redirects=follow, **kwargs)
 
