@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from keystone.core.answers import AnswerRecord, Score
 from keystone.core.results import utcnow
@@ -25,6 +27,47 @@ class Marks(BaseModel):
     answers: int = 0
     marked: int = 0
     bad: int = 0
+
+
+@dataclass(frozen=True)
+class Which:
+    """The runs of one workspace somebody asks for; None: any."""
+
+    workspace: str
+    agent: str | None = None
+    outcome: str | None = None
+    since: datetime | None = None
+    until: datetime | None = None
+    """Those before it."""
+
+    def has(self, answer: AnswerRecord) -> bool:
+        return (answer.workspace == self.workspace and self.agent in (None, answer.agent)
+                and self.outcome in (None, answer.outcome)
+                and (self.since is None or answer.created_at >= self.since)
+                and (self.until is None or answer.created_at < self.until))
+
+    def condition(self) -> tuple[str, tuple[Any, ...]]:
+        """The same for a query, and the values for it."""
+        asked = {"body->>'agent' = %s": self.agent, "body->>'outcome' = %s": self.outcome,
+                 "created_at >= %s": self.since, "created_at < %s": self.until}
+        given = {"workspace = %s": self.workspace} | {part: v for part, v in asked.items() if v is not None}
+        return " AND ".join(given), tuple(given.values())
+
+
+class DayTotal(BaseModel):
+    """What the runs of one agent came to on one day, in UTC."""
+
+    day: date
+    agent: str
+    runs: int = 0
+    failed: int = 0
+    cancelled: int = 0
+    tokens: dict[str, int] = Field(default_factory=dict)
+    cost: float | None = None
+    """Of the runs whose cost is known; None: of none it is."""
+    unpriced: int = 0
+    """Runs whose cost is not known."""
+    seconds: float = 0
 
 
 class AnswerStore(Protocol):
@@ -57,6 +100,16 @@ class AnswerStore(Protocol):
 
     async def marks(self, agent: str, since: datetime, until: datetime) -> Marks:
         """How the agent's answers of that time did."""
+        ...
+
+    async def runs(self, which: Which, *, limit: int = PAGE, after: Place | None = None) -> list[AnswerRecord]:
+        """The newest first."""
+        ...
+
+    async def run(self, workspace: str, run_id: str) -> AnswerRecord | None: ...
+
+    async def totals(self, which: Which) -> list[DayTotal]:
+        """The newest day first, its agents by name."""
         ...
 
     async def take_due(self, most: int) -> list[AnswerRecord]:
@@ -141,6 +194,20 @@ class AnswersHere:
         return Marks(answers=len(those), marked=len({s.run_id for s in said}),
                      bad=len({s.run_id for s in said if not s.good}))
 
+    async def runs(self, which: Which, *, limit: int = PAGE, after: Place | None = None) -> list[AnswerRecord]:
+        return paged(filter(which.has, self._answers.values()), lambda a: (a.created_at, a.run_id), limit, after)
+
+    async def run(self, workspace: str, run_id: str) -> AnswerRecord | None:
+        found = self._answers.get(run_id)
+        return found if found is not None and found.workspace == workspace else None
+
+    async def totals(self, which: Which) -> list[DayTotal]:
+        of_day: dict[tuple[date, str], list[AnswerRecord]] = defaultdict(list)
+        for answer in filter(which.has, self._answers.values()):
+            of_day[answer.created_at.astimezone(UTC).date(), answer.agent].append(answer)
+        return sorted((_total(day, agent, runs) for (day, agent), runs in of_day.items()),
+                      key=lambda t: (-t.day.toordinal(), t.agent))
+
     async def take_due(self, most: int) -> list[AnswerRecord]:
         now, never = utcnow(), (datetime.min.replace(tzinfo=utcnow().tzinfo), 0)
         due = [a for a in self._answers.values() if a.due and self._taken.get(a.run_id, never)[0] < now
@@ -172,6 +239,16 @@ class AnswersHere:
         old = [a.run_id for a in self._answers.values() if a.created_at < before]
         self._drop(old)
         return len(old)
+
+
+def _total(day: date, agent: str, runs: list[AnswerRecord]) -> DayTotal:
+    outcomes, priced = Counter(a.outcome for a in runs), [a.cost for a in runs if a.cost is not None]
+    tokens: Counter[str] = Counter()
+    for answer in runs:
+        tokens.update(answer.tokens)
+    return DayTotal(day=day, agent=agent, runs=len(runs), failed=outcomes["failed"], cancelled=outcomes["cancelled"],
+                    tokens=dict(tokens), cost=sum(priced) if priced else None, unpriced=len(runs) - len(priced),
+                    seconds=sum(a.seconds for a in runs))
 
 
 COLUMNS = "owner, workspace, thread, names, support, due, body, created_at"
@@ -229,6 +306,29 @@ class LastingAnswers:
             "WHERE NOT withdrawn GROUP BY run_id) s USING (run_id) "
             "WHERE a.body->>'agent' = %s AND a.created_at >= %s AND a.created_at < %s", (agent, since, until))
         return Marks(**row)
+
+    async def runs(self, which: Which, *, limit: int = PAGE, after: Place | None = None) -> list[AnswerRecord]:
+        (where, values), (page, place) = which.condition(), newest("created_at", limit, after, id="run_id")
+        return await self._all(f"{where}{page}", (*values, *place))
+
+    async def run(self, workspace: str, run_id: str) -> AnswerRecord | None:
+        return await self._one("workspace = %s AND run_id = %s", (workspace, run_id))
+
+    async def totals(self, which: Which) -> list[DayTotal]:
+        where, values = which.condition()
+        rows = await self.storage.rows(
+            "WITH those AS (SELECT (created_at AT TIME ZONE 'UTC')::date AS day, body->>'agent' AS agent, "
+            "body->>'outcome' AS outcome, (body->>'cost')::float8 AS cost, (body->>'seconds')::float8 AS seconds, "
+            f"body->'tokens' AS tokens FROM keystone_answer WHERE {where}), "
+            "kinds AS (SELECT day, agent, k.key, sum(k.value::bigint)::bigint AS n "
+            "FROM those, json_each_text(tokens) k GROUP BY day, agent, k.key), "
+            "used AS (SELECT day, agent, json_object_agg(key, n) AS tokens FROM kinds GROUP BY day, agent) "
+            "SELECT day, agent, count(*) AS runs, count(*) FILTER (WHERE outcome = 'failed') AS failed, "
+            "count(*) FILTER (WHERE outcome = 'cancelled') AS cancelled, sum(cost) AS cost, "
+            "count(*) FILTER (WHERE cost IS NULL) AS unpriced, sum(seconds) AS seconds, "
+            "coalesce((SELECT u.tokens FROM used u WHERE (u.day, u.agent) = (those.day, those.agent)), '{}') AS tokens "
+            'FROM those GROUP BY day, agent ORDER BY day DESC, agent COLLATE "C"', values)
+        return [DayTotal(**row) for row in rows]
 
     async def take_due(self, most: int) -> list[AnswerRecord]:
         rows = await self.storage.rows(

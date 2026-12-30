@@ -913,7 +913,7 @@ By name. What is different for the agent that is asked and for its whole team.
 | `logs.file` | text |  | write to this file, a new one each day (default: stderr) |
 | `logs.keep_days` | whole number | `14` | days of log files that are kept |
 | `feedback` | settings |  | thumbs, notes and problem reports on answers |
-| `feedback.readers` | list of text |  | roles that may read reported and badly rated answers of everybody (none: nobody may) |
+| `feedback.readers` | list of text |  | roles that may read what everybody in their workspace asked and was answered, and what people and judges found wrong with it, without who asked (none: nobody may) |
 | `feedback.keep_days` | whole number | `90` | days an answer and its scores are kept |
 | `feedback.tell_agents` | true · false | `false` | what a person writes against an answer goes along with their next question in that chat |
 | `judges` | settings |  | models that grade a share of the runs |

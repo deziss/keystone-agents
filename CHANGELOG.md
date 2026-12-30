@@ -8,3 +8,4 @@ The first version. What it can do: [README](README.md). How to use it: [document
 - `server.serve_saved` serves agents made over HTTP from the moment they are saved, without a restart. It is off by default.
 - `POST /agents/specs/try` has a draft answer one question before it is saved. What it would change or send is listed and not done, and nothing is kept.
 - MCP servers can be added, tested, changed and removed while the app runs (`/mcp/servers`), by the roles in `server.mcp_editors`; by default there are none. Their headers are sealed, and a tool reaches no agent before somebody accepted it.
+- `GET /runs`, `GET /runs/{run_id}` and `GET /runs/totals` show what ran in a workspace, with its steps, and what it came to for each agent and day. They are for the roles in `observability.feedback.readers`, who could read only answers found wrong until now; look at whom you gave that role.

@@ -140,6 +140,7 @@ from keystone.server.queue import Queues
 from keystone.server.reaching import Reach
 from keystone.server.requests import request_routes
 from keystone.server.rules import rule_routes
+from keystone.server.run_history import run_history_routes
 from keystone.server.runs import RunRegistry
 from keystone.server.searching import Search
 from keystone.server.shares import share_routes
@@ -188,6 +189,7 @@ def _workspace_routes(app: FastAPI, keystone: Keystone, chats: Chats, reach: Rea
     todo_routes(app, keystone, chats)
     folder_routes(app, keystone)
     feedback_routes(app, keystone)
+    run_history_routes(app, keystone)
     connector_routes(app, keystone)
     waits = waiting_routes(app, keystone, chats)
     activity_routes(app, keystone, chats, waits)

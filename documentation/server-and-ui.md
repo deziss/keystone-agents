@@ -118,6 +118,7 @@ A run goes on when the connection closes.
 | `/chat-apps` | The person's accounts in chat apps: a code to link one, and the end of a link | [Chat apps](chat-apps.md) |
 | `/threads/{id}/answers/{answer}/feedback`, `…/problem` | What the person thinks of an answer | [Observability](observability.md#feedback) |
 | `GET /review`, `GET /review/{code}` | Answers found wrong, for the roles you name | [Observability](observability.md#feedback) |
+| `GET /runs`, `GET /runs/{run_id}`, `GET /runs/totals` | What ran, how, and what it cost for each agent and day, for the same roles | [Observability](observability.md#what-ran) |
 | `/rules` | What agents may do without asking, must ask about, or never do | [Standing rules](rules.md) |
 | `/requests` | Requests that somebody else approves | [Requests](requests.md) |
 | `/memory` | What is remembered of the person | [Memory](memory.md) |

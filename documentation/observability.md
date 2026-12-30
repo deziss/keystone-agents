@@ -143,6 +143,7 @@ What people search for stays out of the log: lines of `httpx`, `mcp`, `urllib3` 
 | `GET /threads/{thread}/feedback` | what was said in this chat, to show the thumbs again |
 | `GET /review` | for the roles in `readers`: answers of their workspace that a person or a judge found wrong |
 | `GET /review/{code}` | one of them, by the code the person passed on, with its steps and the questions asked before it in the chat |
+| `GET /runs`, `GET /runs/{run_id}`, `GET /runs/totals` | for the same roles: [all that ran](#what-ran) |
 
 `{answer}` is the id of the answer's message in your app, or the run's id. Only its own person can rate an answer. A reviewer sees what was asked and answered, not by whom; nobody is a reviewer until you name a role. Tell your people that this is so. `wrong` says in few words what speaks against an answer, and [`keystone eval collect`](evals.md#from-a-wrong-answer-to-a-case) makes test cases of them.
 
@@ -150,6 +151,21 @@ What people search for stays out of the log: lines of `httpx`, `mcp`, `urllib3` 
 - **Tell the agent at once:** with `feedback: {tell_agents: true}`, the note a person writes against an answer goes along with their next question in that chat. Without it, only people read it.
 - **Taken back is gone:** the note and the reasons are deleted, not only hidden, and so is the score in Langfuse. A trace can't be changed: with `traces: {content: true}`, a note that went out with one stays where your traces are kept, until they are deleted there.
 - **An incognito chat:** its answers can be rated, but neither the question, the answer nor what was read is kept for it. A reviewer sees only what the person wrote in the note.
+
+### What ran
+
+With `feedback:` on, the roles in `readers` can also look at every run of their workspace, not only at those somebody found wrong:
+
+```bash
+curl "$APP/runs?agent=clerk&outcome=failed&since=2026-12-01T00:00:00Z"     # {"runs": [{"run_id": "…", "code": "…", …}], "next": null}
+curl "$APP/runs/$RUN"                                                      # the same with "steps": each model call, tool call and check
+curl "$APP/runs/totals?since=2026-12-01T00:00:00Z"                         # {"totals": [{"day": "2026-12-02", "agent": "clerk", "runs": 41, …}]}
+```
+
+- **`GET /runs`** gives the newest first. `outcome` is `ok`, `failed` or `cancelled`; `since` and `until` need their time zone. `limit` and `after` (the `next` of the page before) go through the pages.
+- **A run** has its question and answer, `tokens`, `cost` (`null`: its models have no price), `seconds`, `error`, and the `code` that `GET /review/{code}` takes. It does not say who asked. Of an incognito chat (`private: true`) there is no text.
+- **`GET /runs/totals`** counts for each agent and day, in UTC: `runs`, `failed`, `cancelled`, `tokens`, `cost`, `seconds`. `unpriced` says of how many runs the cost isn't known. Without `since` it is for 30 days.
+- **It is no bill.** A run is known from its end on, for `keep_days`, and goes when its person deletes the chat. What each person used is counted by [`spending`](bounds-and-aim.md#a-limit-for-a-persons-day).
 
 ## Judges
 
