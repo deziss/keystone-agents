@@ -31,10 +31,23 @@ FRONT = "---"
 
 
 def part_routes(app: FastAPI, keystone: Keystone) -> None:
+    told: dict[frozenset[str], list[dict[str, Any]]] = {}
+    one = asyncio.Lock()
+
+    async def tools() -> list[dict[str, Any]]:
+        """Building every tool takes about a second of work, and they change only when another one is defined."""
+        async with one:
+            defined = frozenset(keystone.builder.defined_tools)
+            if defined not in told:
+                found = await asyncio.to_thread(_tools, keystone)
+                told.clear()
+                told[defined] = found
+            return told[defined]
+
     @app.get("/agents/parts")
     async def parts(_: Editor) -> dict[str, Any]:
         """Only what there is: a tool of a feature that is off or not set up is left out."""
-        return {"models": _models(keystone), "tools": await asyncio.to_thread(_tools, keystone),
+        return {"models": _models(keystone), "tools": await tools(),
                 "mcp": [await _served(keystone, binding) for binding in bindings(keystone)],
                 "skills": _skills(keystone), "collections": _collections(keystone), "members": _members(keystone)}
 
