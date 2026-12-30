@@ -132,6 +132,7 @@ from keystone.server.observed import observed_app
 from keystone.server.own_agents import own_agent_routes
 from keystone.server.pace import Pace
 from keystone.server.pages import page_routes
+from keystone.server.parts import part_routes
 from keystone.server.pausing import pausing_routes
 from keystone.server.preferences import preference_routes
 from keystone.server.queue import Queues
@@ -287,8 +288,8 @@ def _question_route(app: FastAPI, chats: Chats, starts: Starts, served: list[str
 
 def _kept_routes(app: FastAPI, keystone: Keystone, config: ServerConfig) -> None:
     """What is kept beside the chats."""
-    for routes in (attachment_routes, artifact_routes, page_routes, request_routes, rule_routes, spec_routes,
-                   improvement_routes, computer_routes, speech_routes, spending_routes):
+    for routes in (attachment_routes, artifact_routes, page_routes, request_routes, rule_routes, part_routes,
+                   spec_routes, improvement_routes, computer_routes, speech_routes, spending_routes):
         routes(app, keystone)
     memory_routes(app, keystone, config)
 

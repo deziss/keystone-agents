@@ -47,6 +47,7 @@ curl -X POST $APP/agents/specs/clerk/rollback -d '{"version": 2, "based_on": 4}'
 
 | Route | |
 |---|---|
+| `GET /agents/parts` | What a draft may name: `models` (`names`, `default`), `tools`, `mcp` (each server with the `scopes` your files use, and its tools), `skills`, `collections`, `members`. For the pickers of an editor |
 | `GET /agents/specs` | Every agent: `source` (`files`, `edited` or `database`), its version, who changed it last. `lasting: false` means there is no database |
 | `GET /agents/specs/{name}?version=` | The agent as data, the way you would write it in YAML. `fixed` says why, if it can only be changed in code |
 | `POST /agents/specs/check` | All problems of a draft at once, and what it would change |

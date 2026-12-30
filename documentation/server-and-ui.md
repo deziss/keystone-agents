@@ -122,7 +122,7 @@ A run goes on when the connection closes.
 | `/requests` | Requests that somebody else approves | [Requests](requests.md) |
 | `/memory` | What is remembered of the person | [Memory](memory.md) |
 | `/computer` | The computer their agents use: watch it, take it over | [An agent's own computer](computer.md) |
-| `/agents/specs` | Agents changed while the app runs | [Changing agents](editing-agents.md) |
+| `/agents/specs`, `GET /agents/parts` | Agents changed while the app runs, and what they may name | [Changing agents](editing-agents.md) |
 | `/a2a/{agent}` | Agents served to other systems | [A2A](a2a.md) |
 
 ### About the server
