@@ -948,6 +948,7 @@ By name. What is different for the agent that is asked and for its whole team.
 | `host` | text | `127.0.0.1` | address it listens on |
 | `port` | whole number | `8000` | port it listens on |
 | `agents` | list of text |  | agents served over AG-UI (default: the entry agents) |
+| `serve_saved` | true · false | `false` | agents made while the server runs (`PUT /agents/specs/{name}`) are served too, to everybody, from the moment they are saved until they are deleted (default: only those above) |
 | `auth` | `dev` · `{impl: pkg.mod:obj}` | `dev` | `dev` (who you say you are: never in production) or `{impl: pkg.mod:Provider}` |
 | `cors_origins` | list of text |  | web origins that may call it from a browser; `*` is any, which then can't send the person's cookies |
 | `feature_roles` | map |  | feature id → roles that may use it (any one is enough); unlisted: all |

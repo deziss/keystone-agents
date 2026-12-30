@@ -52,6 +52,9 @@ class ServerConfig(Strict):
     host: str = Field(default="127.0.0.1", description="address it listens on")
     port: int = Field(default=8000, description="port it listens on")
     agents: list[str] | None = Field(default=None, description="agents served over AG-UI (default: the entry agents)")
+    serve_saved: bool = Field(default=False, description=(
+        "agents made while the server runs (`PUT /agents/specs/{name}`) are served too, to everybody, from the moment "
+        "they are saved until they are deleted (default: only those above)"))
     auth: Literal["dev"] | ImplSpec = Field(
         default="dev", description="`dev` (who you say you are: never in production) or `{impl: pkg.mod:Provider}`")
     cors_origins: list[str] = Field(default_factory=list, description=(
@@ -88,13 +91,20 @@ class ServerConfig(Strict):
 
 
 def served_agents(keystone: Keystone, config: ServerConfig) -> list[str]:
-    """The agents people may talk to, by name."""
+    """The agents people may talk to now, by name. With `serve_saved` that changes while the server runs, so ask each
+    time. What another server saved is known after `keystone.refresh()`, as `requires` does it."""
     names = config.agents or keystone.entry or [keystone.agent().name]
     unknown = [n for n in names if n not in keystone.agents]
     if unknown:
         raise ConfigError(f"server.agents names unknown agents: {', '.join(unknown)}",
                           fix=f"use some of: {', '.join(sorted(keystone.agents))}")
-    return names
+    return [*names, *(n for n in saved_agents(keystone) if n in keystone.agents and n not in names)] \
+        if config.serve_saved else names
+
+
+def saved_agents(keystone: Keystone) -> list[str]:
+    """Those made while the app runs, which are in none of the project's files, and those of them deleted since."""
+    return sorted(name for name in keystone.registry.edits if name not in keystone.registry.files)
 
 
 def one_of(served: list[str], agent: str | None) -> str:

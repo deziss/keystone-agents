@@ -58,6 +58,20 @@ curl -X POST $APP/agents/specs/clerk/rollback -d '{"version": 2, "based_on": 4}'
 Errors: `409 agent.changed` (somebody was faster: read again), `422 agent.invalid` with a list of `problems`, `403 feature.off`.
 `GET /capabilities` has `agent_editing`, so a client can hide its editor.
 
+### Talking to an agent made here
+
+People can talk to the agents of `server.agents` (or `entry:`), and to no other: an agent you make over HTTP can be in a team, and that is all. To have it served too, without a restart:
+
+```yaml
+server:
+  agent_editors: [keeper]
+  serve_saved: true                  # off by default
+```
+
+From then on `GET /agents` lists each agent you save that isn't in your files, on every server that shares the database, and `POST /agents/{name}` takes questions for it. Everybody who may ask here may ask it. An agent of your files that isn't served stays so when it is edited.
+
+Delete it, and it is served no more (`404 agent.not_found`). A question it works on is finished; one that waits for a person is not taken up again. Its chats stay, to be read or deleted.
+
 ### What may be written over HTTP
 
 A spec can name code to import and files to read. Over HTTP that would let an editor run anything on your server, so a draft may only name what your project already has:

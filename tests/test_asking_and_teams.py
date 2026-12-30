@@ -143,13 +143,16 @@ async def test_a_sign_in_that_hangs_does_not_stop_the_heartbeat() -> None:
 
     async def start(*_: Any) -> None: ...
 
+    async def nobody() -> list[str]:
+        return []
+
     records, store = Records(), QueuesHere()
     runs = RunRegistry(records=records)  # type: ignore[arg-type]
     queues = Queues(runs, start, store=store, again=again)  # type: ignore[arg-type]
     async with store.held("t") as held:
         held.update({"items": [{"id": "1", "text": "x", "agent": "a", "thread_id": "t",
                                 "person": {"person": {}, "had_token": True}}], "paused": None, "unread": []})
-    watching = asyncio.create_task(Upkeep(runs, queues, None, []).watch())  # type: ignore[arg-type]
+    watching = asyncio.create_task(Upkeep(runs, queues, None, nobody).watch())  # type: ignore[arg-type]
     await asyncio.sleep(0.6)
     watching.cancel()
     assert records.beats >= 6

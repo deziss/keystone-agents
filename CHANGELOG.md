@@ -5,3 +5,4 @@
 The first version. What it can do: [README](README.md). How to use it: [documentation](documentation/README.md).
 
 - `GET /agents/parts` tells an editor what an agent written over HTTP may name: models, tools, MCP servers with their tools, skills, collections and members.
+- `server.serve_saved` serves agents made over HTTP from the moment they are saved, without a restart. It is off by default.

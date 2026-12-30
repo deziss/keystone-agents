@@ -272,10 +272,12 @@ class Keystone(Asking, Editing):
     def _default_agent(self) -> str:
         if self.entry:
             return self.entry[0]
-        if len(self.agents) == 1:
-            return next(iter(self.agents))
-        callers = {m.name for s in self.agents.values() for m in getattr(s, "member_refs", list)()}
-        tops = [n for n in self.agents if n not in callers]
+        # one made while the app runs doesn't change whom a question without a name is for
+        agents = {n: s for n, s in self.agents.items() if n in self.registry.files} or self.agents
+        if len(agents) == 1:
+            return next(iter(agents))
+        callers = {m.name for s in agents.values() for m in getattr(s, "member_refs", list)()}
+        tops = [n for n in agents if n not in callers]
         if len(tops) == 1:
             return tops[0]
         raise ConfigError("say which agent to use: there is no single entry agent", fix="set `entry:` or agent=")
