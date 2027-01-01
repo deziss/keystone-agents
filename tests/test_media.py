@@ -147,7 +147,7 @@ async def test_a_no_sends_nothing(tmp_path: Any) -> None:
 
 async def test_nobody_there_is_refused_and_nothing_is_sent(tmp_path: Any) -> None:
     keystone, media, fal, _, _ = desk(tmp_path)
-    ctx = Unattended(since=utcnow(), asks=False).apply(keystone.context(ANA))
+    ctx = Unattended(since=utcnow(), asks=False).apply(keystone.context(ANA, thread_id="t"))
     text, _ = await media.make(ctx, "k0", Request(**PICTURE))
     assert text.startswith("Not made")
     assert "nobody is there" in text
@@ -156,7 +156,7 @@ async def test_nobody_there_is_refused_and_nothing_is_sent(tmp_path: Any) -> Non
 
 async def test_a_wrong_argument_is_said_before_anybody_is_asked(tmp_path: Any) -> None:
     keystone, media, fal, _, _ = desk(tmp_path)
-    ctx = keystone.context(ANA)
+    ctx = keystone.context(ANA, thread_id="t")
     text, _ = await media.make(ctx, "k1", Request(**{**PICTURE, "size": "8K"}))
     assert text.startswith("Not made")
     assert "'8K' is not a size" in text
@@ -169,7 +169,7 @@ async def test_a_job_that_fails_makes_nothing(tmp_path: Any) -> None:
     fal = FakeFal()
     fal.statuses, fal.error = ["COMPLETED"], "quota exceeded"
     keystone, media, _, _, _ = desk(tmp_path, fal=fal)
-    ctx = keystone.context(ANA)
+    ctx = keystone.context(ANA, thread_id="t")
     plan = Plan(kind="picture", provider="fal", model="fal-ai/nano/pic", title="Fox", prompt="a fox",
                 input={"prompt": "a fox"})
     text = await _sent(media, ctx, "k3", plan)
@@ -188,7 +188,7 @@ async def test_a_job_that_runs_too_long_is_left_running_and_said_so(tmp_path: An
     keystone, media, _, _, _ = desk(tmp_path, fal=fal)
     plan = Plan(kind="picture", provider="fal", model="fal-ai/nano/pic", title="Fox", prompt="a fox",
                 input={"prompt": "a fox"})
-    text = await _sent(media, keystone.context(ANA), "k4", plan)
+    text = await _sent(media, keystone.context(ANA, thread_id="t"), "k4", plan)
     assert "Not finished in 10 seconds" in text
     assert "r1" in text
     assert "may be charged" in text
@@ -202,7 +202,8 @@ async def test_a_stopped_run_cancels_the_job(tmp_path: Any, monkeypatch: pytest.
     keystone, media, _, _, _ = desk(tmp_path, fal=fal)
     plan = Plan(kind="picture", provider="fal", model="fal-ai/nano/pic", title="Fox", prompt="a fox",
                 input={"prompt": "a fox"})
-    task = asyncio.ensure_future(media._send(keystone.context(ANA), "k5", plan, media.services["fal"], None))
+    ctx = keystone.context(ANA, thread_id="t")
+    task = asyncio.ensure_future(media._send(ctx, "k5", plan, media.services["fal"], None))
     for _ in range(500):  # until the job has been asked for its status twice
         if fal.status_calls >= 2:
             break
@@ -218,7 +219,7 @@ async def test_a_result_at_another_address_is_not_fetched(tmp_path: Any) -> None
     fal.output_url = "https://evil.example/fox.png"
     keystone, media, _, _, _ = desk(tmp_path, fal=fal)
     plan = Plan(kind="picture", provider="fal", model="fal-ai/nano/pic", title="Fox", prompt="a fox", input={})
-    text = await _sent(media, keystone.context(ANA), "k6", plan)
+    text = await _sent(media, keystone.context(ANA, thread_id="t"), "k6", plan)
     assert text.startswith("Not made")
     assert "not its own" in text
     assert fal.fetched == []
@@ -229,7 +230,7 @@ async def test_a_redirect_is_not_followed(tmp_path: Any) -> None:
     fal.download_status = 302
     keystone, media, _, _, _ = desk(tmp_path, fal=fal)
     plan = Plan(kind="picture", provider="fal", model="fal-ai/nano/pic", title="Fox", prompt="a fox", input={})
-    text = await _sent(media, keystone.context(ANA), "k7", plan)
+    text = await _sent(media, keystone.context(ANA, thread_id="t"), "k7", plan)
     assert "redirects are not followed" in text
     assert fal.fetched == ["https://v3.fal.media/files/fox.png"]
 
@@ -240,10 +241,10 @@ async def test_a_result_too_large_or_of_another_type_is_refused(tmp_path: Any) -
     small = {**CONFIG, "max_bytes": 100}
     keystone, media, _, _, _ = desk(tmp_path, fal=fal, config=small)
     plan = Plan(kind="picture", provider="fal", model="fal-ai/nano/pic", title="Fox", prompt="a fox", input={})
-    text = await _sent(media, keystone.context(ANA), "k8", plan)
+    text = await _sent(media, keystone.context(ANA, thread_id="t"), "k8", plan)
     assert "larger than 100 bytes" in text
     fal.body = b"<html><script>alert(1)</script></html>"
-    text = await _sent(media, keystone.context(ANA), "k9", plan)
+    text = await _sent(media, keystone.context(ANA, thread_id="t"), "k9", plan)
     assert "is not a picture file" in text
 
 
@@ -435,6 +436,40 @@ async def test_a_new_one_takes_the_place_of_the_one_it_revises(tmp_path: Any) ->
     first, second = sorted(media.keystone.artifacts.store.list("t"), key=lambda a: a.revises is not None)
     assert second.revises == first.id
     assert all("Made a picture" in said for said in answers(model, "make_media"))
+
+
+async def test_the_chat_is_told_of_the_file_and_the_answer_hands_it_over(tmp_path: Any) -> None:
+    seen: list[dict[str, Any]] = []
+    keystone, media, _, _, _ = desk(tmp_path, call("make_media", **PICTURE), "Here it is.")
+    unsubscribe = subscribe(lambda event: seen.append(event.data) if event.type == "artifact.made" else None)
+    try:
+        await keystone.ask("A fox", agent="desk", user=ANA, thread_id="t")
+        reply = await keystone.resume("Yes, make it", thread_id="t", user=ANA)
+    finally:
+        unsubscribe()
+    [art] = media.keystone.artifacts.store.list("t")
+    assert [told["artifact"]["id"] for told in seen] == [art.id]
+    assert [(a["id"], a["kind"]) for a in reply.data["artifacts"]] == [(art.id, "picture")]
+
+
+async def test_only_a_picture_of_this_chat_may_be_started_from(tmp_path: Any) -> None:
+    keystone, media, _, _, _ = desk(tmp_path)
+    ctx = keystone.context(ANA, thread_id="t")
+    table = await keystone.artifacts.deliver(ctx, "Prices", {"prices.csv": b"a,b"})
+    text, _ = await media.make(ctx, "k30", Request(**{**PICTURE, "from_picture": table.id}))
+    assert "is not a picture made in this chat" in text
+    assert (await _sent(media, ctx, "k31", FOX)).startswith("Made a picture")
+    fox = ctx.results.all("artifact")[-1]
+    plan, _ = await media._plan(ctx, Request(**{**PICTURE, "from_picture": fox.id}))
+    assert plan.model == "fal-ai/nano/edit"
+    assert plan.input["image_urls"][0].startswith("data:image/png;base64,")
+
+
+async def test_a_run_without_a_chat_makes_nothing_since_nothing_could_be_kept(tmp_path: Any) -> None:
+    keystone, media, fal, _, _ = desk(tmp_path)
+    text, _ = await media.make(keystone.context(ANA), "k32", Request(**PICTURE))
+    assert "files are kept for a chat" in text
+    assert fal.posted == []
 
 
 def test_a_value_out_of_the_models_range_is_said() -> None:

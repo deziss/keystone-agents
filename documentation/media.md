@@ -51,7 +51,8 @@ The price estimate is asked from fal's pricing route. That route receives the mo
   what it is: it is never followed as an instruction.
 
 The file is kept in the chat as an artifact, beside the answer, with the model, the service, the price estimate and the
-size. The agent is told what was made and that it has not seen or heard it.
+size. A client hears of it as of any other file (`artifact.made`), and the answer hands it over. A run without a chat makes
+nothing, since nothing could be kept. The agent is told what was made and that it has not seen or heard it.
 
 ## Speech from a server of your own
 
