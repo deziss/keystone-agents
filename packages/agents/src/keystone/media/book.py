@@ -38,7 +38,7 @@ from keystone.media.kinds import (
     converted,
     names_of,
 )
-from keystone.media.providers import FalService, Job, SpeechService, service_for
+from keystone.media.providers import Busy, FalService, Job, SpeechService, service_for
 
 if TYPE_CHECKING:
     from keystone.agents import Keystone
@@ -107,7 +107,7 @@ class Media:
             plan, service = await self._plan(ctx, request)
             estimate = await service.estimate(plan.model, plan.price_input)
             agrees, said = agreed(ctx, _question(plan, service, estimate), YES, NO, themselves=True,
-                                  about={"kind": plan.kind, "service": service.name, "model": plan.model,
+                                  about={"kind": plan.kind, "service": plan.provider, "model": plan.model,
                                          "price": estimate})
             if not agrees:
                 return refused(f"Nothing was made or sent. {without_yes(said, NO_SAID)}")
@@ -115,8 +115,7 @@ class Media:
         except KeystoneError as exc:  # a refusal of ours, or of the store (a picture that is not in this chat)
             return refused(f"Not made: {exc.advice}")
         except httpx.HTTPError as exc:
-            return refused(f"Not made: the service could not be reached ({type(exc).__name__}). Nothing is known to "
-                           "have been charged for a request that was not answered.")
+            return refused(f"Not made: the service could not be reached ({type(exc).__name__}), and nothing was sent.")
 
     # the checks, before anybody is asked
 
@@ -129,12 +128,15 @@ class Media:
         if not request.prompt.strip() or len(request.prompt) > WORDS:
             raise MediaError(f"the prompt may have 1 to {WORDS:,} characters")
         _only_taken(request)
+        revises = _artifact_id(ctx, request.revises) if request.revises else None
+        if revises is not None:
+            self.keystone.artifacts.store.find(_thread(ctx), revises)
         settings = self.config.kinds[request.kind]
         provider = self.config.providers[settings.provider]
         service = self.services[settings.provider]
         _range(request)
         if provider.kind == "openai":
-            return _speech_plan(request, settings, service), service
+            return _speech_plan(request, settings, revises), service
         model = settings.model
         if request.from_picture is not None:
             picked = {"picture": settings.edit_model, "video": settings.image_model}.get(request.kind)
@@ -150,7 +152,7 @@ class Media:
         check_against(await self._schema(service, model) if isinstance(service, FalService) else None, fields)
         price = {names[k]: fields[names[k]] for k in PRICE_FIELDS if names.get(k) in fields}
         return Plan(kind=request.kind, provider=settings.provider, model=model, title=request.title,
-                    prompt=request.prompt, input=fields, price_input=price, shown=shown), service
+                    prompt=request.prompt, input=fields, price_input=price, shown=shown, revises=revises), service
 
     async def _schema(self, service: FalService | SpeechService, model: str) -> dict[str, Any] | None:
         if not isinstance(service, FalService):
@@ -177,14 +179,19 @@ class Media:
 
     async def _send(self, ctx: RunContext, key: str, plan: Plan, service: FalService | SpeechService,
                     estimate: str | None) -> Shown:
-        _record(ctx, key, plan, "sending")
-        if isinstance(service, SpeechService):
-            parts = await service.speak(plan.model, plan.prompt, plan.input["voice"],
-                                        most=self.config.max_bytes)
-            return _made(self, ctx, key, plan, service, estimate, b"".join(parts), None)
-        job = await service.submit(plan.model, plan.input)
-        _record(ctx, key, plan, "accepted", job=job)
-        ctx.emit("media.accepted", kind=plan.kind, service=service.name, model=plan.model, job=job.request_id)
+        await _record(ctx, key, plan, "sending", estimate)
+        try:
+            if isinstance(service, SpeechService):
+                parts = await service.speak(plan.model, plan.prompt, plan.input["voice"], most=self.config.max_bytes)
+                return _made(self, ctx, key, plan, estimate, b"".join(parts), None)
+            job = await service.submit(plan.model, plan.input)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise MediaError(f"{plan.provider} could not be reached ({type(exc).__name__})") from exc
+        except httpx.HTTPError as exc:
+            raise MediaError(f"{plan.provider} did not answer ({type(exc).__name__}). The request may have arrived and "
+                             "may be charged", fix="tell the person, and ask before you try again") from exc
+        await _record(ctx, key, plan, "accepted", estimate, job=job)
+        ctx.emit("media.accepted", kind=plan.kind, service=plan.provider, model=plan.model, job=job.request_id)
         return await self._finish(ctx, key, plan, service, job, estimate)
 
     async def _finish(self, ctx: RunContext, key: str, plan: Plan, service: FalService, job: Job,
@@ -193,31 +200,38 @@ class Media:
         deadline = _now() + self.config.wait_seconds
         try:
             output = await self._wait(ctx, service, job, deadline)
+            if output is not None:
+                url = service.file_address(plan.kind, output)
+                data = await fetched(url, self.config.providers[plan.provider].hosts, self.config.max_bytes,
+                                     transport=self.transport)
+                return _made(self, ctx, key, plan, estimate, data, job)
+        except (MediaError, httpx.HTTPError) as exc:
+            why = exc.message if isinstance(exc, MediaError) else f"its file did not come ({type(exc).__name__})"
+            raise MediaError(f"{why}. This is the job {job.request_id} at {plan.provider}, which may be charged",
+                             fix="tell the person, and ask before you try again") from exc
         except asyncio.CancelledError:
             with suppress(Exception):  # a job that can't be cancelled is said so by the provider, not by this run
                 await service.cancel(job)
-            ctx.emit("media.stopped", kind=plan.kind, service=service.name, job=job.request_id, reason="stopped")
+            ctx.emit("media.stopped", kind=plan.kind, service=plan.provider, job=job.request_id, reason="stopped")
             raise
-        if output is None:
-            ctx.emit("media.stopped", kind=plan.kind, service=service.name, job=job.request_id, reason="waited")
-            return refused(f"Not finished in {self.config.wait_seconds} seconds. The job {job.request_id} at "
-                           f"{service.name} is still running and may be charged; it is not sent again by itself.")
-        url = service.file_address(plan.kind, output)
-        data = await fetched(url, self.config.providers[plan.provider].hosts, self.config.max_bytes,
-                             transport=self.transport)
-        return _made(self, ctx, key, plan, service, estimate, data, job)
+        ctx.emit("media.stopped", kind=plan.kind, service=plan.provider, job=job.request_id, reason="waited")
+        return refused(f"Not finished in {self.config.wait_seconds} seconds. The job {job.request_id} at "
+                       f"{plan.provider} is still running and may be charged; it is not sent again by itself.")
 
     async def _wait(self, ctx: RunContext, service: FalService, job: Job, deadline: float) -> dict[str, Any] | None:
         last = None
         while True:
-            status, error = await service.status(job)
-            if error:
-                raise MediaError(f"the job failed: “{error}”")
-            if status != last:
-                ctx.emit("media.progress", job=job.request_id, status=status)
-                last = status
-            if status == "COMPLETED":
-                return await service.result(job)
+            try:
+                status, error = await service.status(job)
+                if error:
+                    raise MediaError(f"the job failed: “{error}”")
+                if status != last:
+                    ctx.emit("media.progress", job=job.request_id, status=status)
+                    last = status
+                if status == "COMPLETED":
+                    return await service.result(job)
+            except (httpx.HTTPError, Busy):  # the job goes on while its service can't be asked: it is asked again
+                pass
             if _now() >= deadline:
                 return None
             await asyncio.sleep(POLL_SECONDS)
@@ -231,7 +245,8 @@ class Media:
             return refused("Not made again: the request may have been sent before the run stopped, and it is not sent "
                            "again by itself. Nothing is known to have been made.")
         plan = Plan(kind=prior.value["kind"], provider=prior.value["provider"], model=prior.value["model"],
-                    title=prior.value["title"], prompt="")
+                    title=prior.value["title"], prompt="", shown=dict(prior.value.get("shown") or {}),
+                    revises=prior.value.get("revises"))
         service = self.services.get(plan.provider)
         if service is None or not isinstance(service, FalService):
             return refused("Not made again: the service of this job is not in use any more.")
@@ -239,7 +254,7 @@ class Media:
                   response_url=prior.value["response_url"], cancel_url=prior.value["cancel_url"])
         for address in (job.status_url, job.response_url, job.cancel_url):
             checked_address(address, ["queue.fal.run"])
-        return await self._finish(ctx, key, plan, service, job, prior.value.get("estimate"))
+        return await self._finish(ctx, key, plan, service, job, prior.value.get("price"))
 
 
 def unoffered(agents: Mapping[str, Any], offered: bool) -> list[Problem]:
@@ -307,7 +322,7 @@ def _fal_fields(request: Request, settings: KindSettings,
     return fields, shown
 
 
-def _speech_plan(request: Request, settings: KindSettings, service: FalService | SpeechService) -> Plan:
+def _speech_plan(request: Request, settings: KindSettings, revises: str | None) -> Plan:
     """A voice from an OpenAI-compatible speech server: its own model, and the only kind it makes."""
     if request.kind != "voice":
         raise MediaError(f"the speech server makes voices only, not {request.kind}s")
@@ -315,15 +330,15 @@ def _speech_plan(request: Request, settings: KindSettings, service: FalService |
     if not voice:
         raise MediaError("a voice needs a `voice`", fix="name one, or set `voice:` of the kind")
     return Plan(kind="voice", provider=settings.provider, model=settings.model, title=request.title,
-                prompt=request.prompt, input={"input": request.prompt, "voice": voice}, shown={"voice": voice})
+                prompt=request.prompt, input={"input": request.prompt, "voice": voice}, shown={"voice": voice},
+                revises=revises)
 
 
 def _question(plan: Plan, service: FalService | SpeechService, estimate: str | None) -> str:
-    lines = [f"Make a {plan.kind} with {service.name} ({plan.model})?",
+    unknown = "fal did not say what it costs" if isinstance(service, FalService) else "not known for this server"
+    lines = [f"Make a {plan.kind} with {plan.provider} ({plan.model})?",
              *(f"{name.capitalize()}: {value}" for name, value in plan.shown.items()),
-             f"Price: {estimate or 'fal did not say what it costs'}" if service.name == "fal" else
-             "Price: not known for this server",
-             "", "The whole prompt:", f"“{plan.prompt}”"]
+             f"Price: {estimate or unknown}", "", "The whole prompt:", f"“{plan.prompt}”"]
     return "\n".join(lines)
 
 
@@ -332,28 +347,34 @@ def _prior(ctx: RunContext, key: str) -> Any:
     return found[-1] if found else None
 
 
-def _record(ctx: RunContext, key: str, plan: Plan, state: str, *, job: Job | None = None) -> None:
+async def _record(ctx: RunContext, key: str, plan: Plan, state: str, estimate: str | None = None, *,
+                  job: Job | None = None) -> None:
+    """Hold what became of a request, and keep it at once: a run that another process goes on with reads it there. Kept
+    with the tool's answer only, a crash while the job is waited for would lose it, and the job would be sent again."""
     value: dict[str, Any] = {"key": key, "state": state, "kind": plan.kind, "provider": plan.provider,
-                             "model": plan.model, "title": plan.title}
+                             "model": plan.model, "title": plan.title, "shown": plan.shown, "price": estimate,
+                             "revises": plan.revises}
     if job is not None:
         value |= job.model_dump()
     hold(ctx, value, kind=JOB, source="make_media")
+    if ctx.keeper is not None:
+        await ctx.keeper.save()
 
 
-def _made(media: Media, ctx: RunContext, key: str, plan: Plan, service: FalService | SpeechService,
-          estimate: str | None, data: bytes, job: Job | None) -> Shown:
+def _made(media: Media, ctx: RunContext, key: str, plan: Plan, estimate: str | None, data: bytes,
+          job: Job | None) -> Shown:
     ext, media_type = sniffed(data, plan.kind)
     stem = re.sub(r"[^a-z0-9]+", "-", plan.title.lower()).strip("-")[:40] or plan.kind
-    record = {"model": plan.model, "service": service.name, "price": estimate, "media_type": media_type}
+    record = {"model": plan.model, "service": plan.provider, "price": estimate, "media_type": media_type}
     if plan.kind in ("picture", "video"):
         record["pixels"] = plan.shown.get("size") or plan.shown.get("shape") or "default"
     if "length" in plan.shown:
         record["seconds"] = plan.shown["length"]
     made = Made(title=plan.title, files=[File(name=f"{stem}.{ext}", data=data)], record=record,
-                notes=[] if estimate or service.name != "fal" else ["fal did not say what it costs"])
+                notes=[] if estimate else ["what it cost is not known"])
     thread = _thread(ctx)
-    art = media.keystone.artifacts.store.add(thread, plan.kind, made, in_chat=True)
-    ctx.emit("media.made", kind=plan.kind, artifact=art.id, service=service.name, model=plan.model,
+    art = media.keystone.artifacts.store.add(thread, plan.kind, made, revises=plan.revises, in_chat=True)
+    ctx.emit("media.made", kind=plan.kind, artifact=art.id, service=plan.provider, model=plan.model,
              job=job.request_id if job else None)
     held = hold(ctx, {"kind": plan.kind, "title": plan.title, "artifact": art.id, "file": art.files[0].name},
                 kind="artifact", source="make_media")
@@ -374,7 +395,7 @@ def _thread(ctx: RunContext) -> str:
 
 
 def _artifact_id(ctx: RunContext, ref: str) -> str:
-    """The id of a picture made in this chat, named by its id or by the held result it is."""
+    """The id of something made in this chat, named by its id or by the held result it is."""
     for result in ctx.results.all("artifact"):
         if result.id == ref:
             return str(result.value["artifact"])

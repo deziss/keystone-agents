@@ -9,9 +9,9 @@ import re
 from typing import Any
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from keystone.core.http import client
+from keystone.core.http import client, read_within
 from keystone.media.config import ProviderSettings
 from keystone.media.kinds import RESULT, MediaError
 
@@ -24,6 +24,10 @@ WORDS_PER_SPEECH = 4_096
 MOST_SPEECH_PARTS = 10
 SHORTEST = 200
 """How much of a provider's error text is shown; the rest is not."""
+
+
+class Busy(MediaError):
+    """The service can't answer now; what it was asked goes on all the same."""
 
 
 def shortened(text: str) -> str:
@@ -52,10 +56,18 @@ class FalService:
         return client(timeout=60.0, retries=retries, guard=self.transport is None, transport=self.transport,
                       follow=False, headers={"Authorization": f"Key {key}"})
 
-    def _answer(self, response: httpx.Response) -> Any:
+    def _answer(self, response: httpx.Response) -> dict[str, Any]:
         if response.status_code >= 300:
-            raise MediaError(f"the service answered {response.status_code}: “{shortened(response.text)}”")
-        return response.json()
+            busy = response.status_code == 429 or response.status_code >= 500
+            raise (Busy if busy else MediaError)(
+                f"the service answered {response.status_code}: “{shortened(response.text)}”")
+        try:
+            found = response.json()
+        except ValueError as exc:
+            raise MediaError("the service did not answer with JSON") from exc
+        if not isinstance(found, dict):
+            raise MediaError("the service did not answer as expected")
+        return found
 
     async def estimate(self, endpoint: str, price_input: dict[str, Any]) -> str | None:
         """fal's advice on what the job costs, in dollars; None when it doesn't say. It gets the price fields only."""
@@ -65,7 +77,7 @@ class FalService:
                     {"endpoint_id": endpoint, "input": price_input}]}))
         except (httpx.HTTPError, MediaError, ValueError):
             return None
-        cost = found.get("cost_total") if isinstance(found, dict) else None
+        cost = found.get("cost_total")
         return f"${cost} (fal's estimate)" if cost is not None else None
 
     async def schema(self, endpoint: str) -> dict[str, Any] | None:
@@ -85,8 +97,11 @@ class FalService:
                    "X-Fal-Store-IO": "0", "X-Fal-No-Retry": "1"}
         async with self._http(retries=0) as http:
             found = self._answer(await http.post(QUEUE + endpoint, json=fields, headers=headers))
-        job = Job(request_id=str(found["request_id"]), status_url=str(found["status_url"]),
-                  response_url=str(found["response_url"]), cancel_url=str(found["cancel_url"]))
+        try:
+            job = Job.model_validate(found)
+        except ValidationError as exc:
+            raise MediaError("the service took the request but did not name its job: it can't be followed, and may "
+                             "be charged") from exc
         for address in (job.status_url, job.response_url, job.cancel_url):
             if not address.startswith(QUEUE):
                 raise MediaError("the service gave an address that is not its own, so the job can't be followed")
@@ -99,7 +114,7 @@ class FalService:
 
     async def result(self, job: Job) -> dict[str, Any]:
         async with self._http() as http:
-            return dict(self._answer(await http.get(job.response_url)))
+            return self._answer(await http.get(job.response_url))
 
     async def cancel(self, job: Job) -> None:
         async with self._http() as http:
@@ -139,17 +154,19 @@ class SpeechService:
                              f"{MOST_SPEECH_PARTS}", fix="make it shorter, or in several pieces")
         made: list[bytes] = []
         base = (self.settings.base_url or "").rstrip("/")
-        async with client(timeout=120.0, retries=0, guard=self.transport is None, transport=self.transport,
-                          follow=False, headers={"Authorization": f"Bearer {key}"}) as http:
+        # not guarded: the project names this address, and such a server is often on a private network
+        async with client(timeout=120.0, retries=0, transport=self.transport, follow=False,
+                          headers={"Authorization": f"Bearer {key}"} if key else {}) as http:
             for part in parts:
                 async with http.stream("POST", f"{base}/audio/speech", json={
                         "model": model, "input": part, "voice": voice, "response_format": "mp3"}) as response:
                     if response.status_code >= 300:
-                        body = (await response.aread()).decode("utf-8", "replace")
+                        body = (await read_within(response, 100_000) or b"").decode("utf-8", "replace")
                         raise MediaError(f"the speech server answered {response.status_code}: “{shortened(body)}”")
-                    made.append(bytes(await asyncio.wait_for(response.aread(), 120.0)))
-                    if sum(map(len, made)) > most:
+                    part_made = await asyncio.wait_for(read_within(response, most - sum(map(len, made))), 120.0)
+                    if part_made is None:
                         raise MediaError(f"the audio is larger than {most:,} bytes")
+                    made.append(part_made)
         return made
 
 

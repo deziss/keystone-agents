@@ -16,9 +16,10 @@ from keystone.core.events import subscribe
 from keystone.core.principal import Principal
 from keystone.core.results import utcnow
 from keystone.core.specs import Worker
-from keystone.media import Media, book
+from keystone.media import Media, book, providers
 from keystone.media.book import Request
-from keystone.media.kinds import MediaError, Plan
+from keystone.media.config import ProviderSettings
+from keystone.media.kinds import MediaError, Plan, check_against
 from keystone.models.scripted import ScriptedChatModel, call
 
 ANA = Principal(user_id="ana")
@@ -265,7 +266,7 @@ async def test_a_resumed_run_polls_the_job_it_began_and_never_submits_again(tmp_
                 input={"prompt": "a fox"})
     job = book.Job(request_id="r1", status_url="https://queue.fal.run/x/r1/status",
                    response_url="https://queue.fal.run/x/r1", cancel_url="https://queue.fal.run/x/r1/cancel")
-    book._record(ctx, "k10", plan, "accepted", job=job)  # what a run left behind when it stopped after the submit
+    await book._record(ctx, "k10", plan, "accepted", job=job)  # what a run left behind when it stopped after the submit
     said = await media.make(ctx, "k10", Request(**PICTURE))
     assert said[0].startswith("Made a picture"), said
     assert fal.posted == [], "a job that was accepted is polled, never submitted again"
@@ -278,7 +279,7 @@ async def test_a_request_that_may_have_been_sent_is_not_sent_again(tmp_path: Any
     keystone, media, fal, _, _ = desk(tmp_path)
     ctx = keystone.context(ANA, thread_id="t")
     plan = Plan(kind="picture", provider="fal", model="fal-ai/nano/pic", title="Fox", prompt="a fox", input={})
-    book._record(ctx, "k11", plan, "sending")
+    await book._record(ctx, "k11", plan, "sending")
     text, _ = await media.make(ctx, "k11", Request(**PICTURE))
     assert text.startswith("Not made again")
     assert fal.posted == []
@@ -358,3 +359,103 @@ async def test_a_picture_to_start_from_that_is_not_in_the_chat_is_refused_not_ra
                                Request(**{**PICTURE, "from_picture": "art9"}))
     assert text.startswith("Not made")
     assert fal.posted == []
+
+
+FOX = Plan(kind="picture", provider="fal", model="fal-ai/nano/pic", title="Fox", prompt="a fox",
+           input={"prompt": "a fox"})
+
+
+async def test_what_became_of_a_request_is_kept_before_it_is_sent_and_before_it_is_waited_for(tmp_path: Any) -> None:
+    fal = FakeFal()
+    keystone, media, _, _, _ = desk(tmp_path, fal=fal)
+    ctx = keystone.context(ANA, thread_id="t")
+    saved: list[tuple[list[str], int, int]] = []
+
+    class Keeper:
+        async def save(self) -> None:
+            saved.append(([r.value["state"] for r in ctx.results.all("media_job")], len(fal.posted), fal.status_calls))
+
+    ctx.keeper = Keeper()  # type: ignore[assignment]
+    await _sent(media, ctx, "k20", FOX)
+    assert saved[0] == (["sending"], 0, 0), "kept before the request leaves"
+    assert saved[1] == (["sending", "accepted"], 1, 0), "and with its job before the wait, which a crash may end"
+
+
+async def test_a_job_is_asked_for_again_when_its_service_is_away_for_a_moment(tmp_path: Any,
+                                                                             monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(book, "POLL_SECONDS", 0.0)
+    fal, asked = FakeFal(), 0
+    plain = fal.handle
+
+    def shaky(request: httpx.Request) -> httpx.Response:
+        nonlocal asked
+        if request.url.path.endswith("/status"):
+            asked += 1
+            if asked == 1:
+                raise httpx.ReadTimeout("slow", request=request)
+            if asked == 2:
+                return httpx.Response(503, text="busy")
+        return plain(request)
+
+    monkeypatch.setattr(fal, "handle", shaky)
+    keystone, media, _, _, _ = desk(tmp_path, fal=fal)
+    assert (await _sent(media, keystone.context(ANA, thread_id="t"), "k21", FOX)).startswith("Made a picture")
+    assert (asked, len(fal.posted)) == (3, 1)
+
+
+async def test_a_failure_after_the_job_was_taken_names_the_job_and_that_it_may_cost(tmp_path: Any) -> None:
+    fal = FakeFal()
+    fal.body = b"not a picture"
+    keystone, media, _, _, _ = desk(tmp_path, fal=fal)
+    text = await _sent(media, keystone.context(ANA, thread_id="t"), "k22", FOX)
+    assert "the job r1 at fal, which may be charged" in text
+    assert "ask before you try again" in text
+
+
+@pytest.mark.parametrize(("error", "said"), [(httpx.ConnectError("no"), "could not be reached"),
+                                             (httpx.ReadTimeout("slow"), "may be charged")])
+async def test_a_request_without_an_answer_says_whether_it_may_have_arrived(
+        tmp_path: Any, monkeypatch: pytest.MonkeyPatch, error: httpx.HTTPError, said: str) -> None:
+    fal = FakeFal()
+
+    def away(request: httpx.Request) -> httpx.Response:
+        raise error
+
+    monkeypatch.setattr(fal, "handle", away)
+    keystone, media, _, _, _ = desk(tmp_path, fal=fal)
+    assert said in await _sent(media, keystone.context(ANA, thread_id="t"), "k23", FOX)
+
+
+async def test_a_new_one_takes_the_place_of_the_one_it_revises(tmp_path: Any) -> None:
+    keystone, media, _, _, model = desk(
+        tmp_path, call("make_media", **PICTURE), call("make_media", **PICTURE, revises="art1"), "Done.")
+    await keystone.ask("A fox", agent="desk", user=ANA, thread_id="t")
+    await keystone.resume("Yes, make it", thread_id="t", user=ANA)
+    await keystone.resume("Yes, make it", thread_id="t", user=ANA)
+    first, second = sorted(media.keystone.artifacts.store.list("t"), key=lambda a: a.revises is not None)
+    assert second.revises == first.id
+    assert all("Made a picture" in said for said in answers(model, "make_media"))
+
+
+def test_a_value_out_of_the_models_range_is_said() -> None:
+    schema = {"properties": {"duration": {"type": "integer", "minimum": 3, "maximum": 30}}}
+    check_against(schema, {"duration": 30})
+    with pytest.raises(MediaError, match="31 is out of range for 'duration'"):
+        check_against(schema, {"duration": 31})
+
+
+async def test_a_speech_server_may_be_on_a_private_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    made: list[dict[str, Any]] = []
+    plain = providers.client
+
+    def noted(**kwargs: Any) -> httpx.AsyncClient:
+        made.append(kwargs)
+        return plain(**{**kwargs, "transport": httpx.MockTransport(lambda _: httpx.Response(200, content=MP3))})
+
+    monkeypatch.setattr(providers, "client", noted)
+    service = providers.SpeechService(ProviderSettings(kind="openai", base_url="http://10.0.0.5:8000/v1"))
+    assert await service.speak("tts-1", "Hello.", "alloy", most=1000) == [MP3]
+    assert not made[0].get("guard")
+    assert made[0]["headers"] == {}, "without a key no empty one is sent"
+    with pytest.raises(MediaError, match="larger than 10 bytes"):
+        await service.speak("tts-1", "Hello.", "alloy", most=10)

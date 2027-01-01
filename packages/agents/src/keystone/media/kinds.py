@@ -49,6 +49,8 @@ class Plan:
     price_input: dict[str, Any] = field(default_factory=dict)
     shown: dict[str, str] = field(default_factory=dict)
     """What the person is shown of the request, by its name in words: shape, size, length, voice, from a picture."""
+    revises: str | None = None
+    """The id of the artifact that this one is made instead of."""
 
 
 def names_of(kind: str, provider_kind: str, overrides: dict[str, str]) -> dict[str, str]:
@@ -75,6 +77,13 @@ def check_against(schema: dict[str, Any] | None, fields: dict[str, Any]) -> None
         if choices is not None and value not in choices:
             raise MediaError(f"'{value}' is not a choice of '{name}' for this model",
                              fix=f"the choices are: {', '.join(map(str, choices))}")
+        least, most = known[name].get("minimum"), known[name].get("maximum")
+        if isinstance(value, int | float) and ((least is not None and value < least)
+                                               or (most is not None and value > most)):
+            raise MediaError(f"{value} is out of range for '{name}' of this model",
+                             fix=f"it takes {least if least is not None else 'anything'} to "
+                                 f"{most if most is not None else 'anything'}")
+
 
 NAME = "make_media"
 MEDIA_TOOLS = frozenset({NAME})

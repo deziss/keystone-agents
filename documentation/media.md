@@ -40,9 +40,9 @@ The price estimate is asked from fal's pricing route. That route receives the mo
 - `from_picture` starts from a picture made in this chat; the picture is sent to the provider as a data address.
 - The prompt goes to the provider as that provider's field: `prompt` for a picture, video or music, `text` for a sound,
   `input` for a voice from a speech server. A kind's `fields:` renames any of ours for a model that names things otherwise.
-- A job is sent once. Its id is in the run's events (`media.accepted`) and in the answer if the wait stops. A run that
-  goes on after a stop polls the job it began and does not send it again by itself. A run that stops while a job is
-  waiting cancels it.
+- A job is sent once. Its id is in the run's events (`media.accepted`) and in the answer if the wait stops. It is kept in
+  the database before the wait, so a run that goes on after a crash polls the job it began and never sends it again by
+  itself. A run that is stopped while a job is waiting cancels it. A service that is away for a moment is asked again.
 - A wait longer than `wait_seconds` leaves the job running: the answer says so, with its id, and that it may be charged.
   Nothing polls it afterwards.
 - What comes back is untrusted. A file is fetched only over https from one of the provider's `hosts` (and their
@@ -57,7 +57,8 @@ size. The agent is told what was made and that it has not seen or heard it.
 
 An OpenAI-compatible server (`kind: openai`) makes voices: `POST {base_url}/audio/speech`, mp3 out. Its texts are cut at
 sentence ends into parts of at most 4,096 characters, and at most ten parts are made. The price of such a server is not
-known, and the question says so.
+known, and the question says so. The server may be on a private network: the project names its address, and no agent can
+change it.
 
 ## Adding a service
 
