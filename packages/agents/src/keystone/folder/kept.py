@@ -38,6 +38,9 @@ class Kept(BaseModel):
     thread: str | None = None
     shared: bool = Field(default=False, description="a text that the person and their agents both write on")
     from_code: bool = False
+    typed: bool = Field(default=False, description=(
+        "a text an agent wrote with figures typed in it, which its checks do not send back: not from code, and not "
+        "confirmed. Kept while the file is changed"))
     from_outside: bool = False
     sha256: str
 

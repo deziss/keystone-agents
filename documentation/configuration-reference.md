@@ -466,6 +466,7 @@ Evals: `keystone eval` runs cases against the project's agents.
 | `read.max_unpacked_bytes` | whole number | `300000000` | size of an Office file once unpacked |
 | `read.seconds` | number | `60` | time for one file |
 | `read.memory_mb` | whole number | `2048` | memory for one file |
+| `texts` | list of text | `[".md", ".txt"]` | endings of the texts `save_text` may write, such as .md, .html or .sql; they are read as they stand. Never .csv or a binary file |
 
 ## improve
 

@@ -22,7 +22,7 @@ A folder for people only, without agents: add an empty `folder: {}`.
 | Tool | What it does |
 |---|---|
 | `save_data(result, file)` | write a held result, or one list of it, as `.csv` |
-| `save_text(file, text)` | write a text as `.md` or `.txt`; figures by reference |
+| `save_text(file, text)` | write a text, as `.md` or `.txt` (or the endings of `folder.texts`); figures by reference |
 | `change_text(file, changes)` | change passages of a text (`old`, `new`); all else stays letter for letter |
 | `open_file(file)` | data as a held result, a text or PDF as passages |
 | `list_files()` | what is there, and who wrote it |
@@ -33,9 +33,17 @@ On a [computer](computer.md) the folder also lies in `files` in the terminal, an
 
 - **One writer for each file.** Another agent is told to write a file of its own. The person may replace or delete any.
 - **A page both write on.** A text sent with `?shared=true` takes changes from the person's agents too. An agent must have read it as it is now, so what the person wrote meanwhile is never lost.
-- **No typed figures.** Data gets in from a held result or from a program. A number in a text that is neither the person's own, nor held, nor in the text already is refused.
+- **No typed figures, unless the agent's checks let them pass.** Data gets in from a held result or from a program. Where the agent's `figures` check sends back (the default), a number in a text that is neither the person's own, nor held, nor in the text already is refused. Where it is `log` or `off`, a typed number is written, and the file is kept as not from code, with its figures marked as typed by that agent and not confirmed. The mark stays when the file is changed later, and whoever opens it is told.
 - **What is known stays known.** What came from a page is still from outside when it is read back. What a program made counts as worked out, not as a source.
 - **Theirs only.** Each person has a folder of their own; somebody who isn't signed in has none.
+
+## Kinds of text
+
+`save_text` and `change_text` write `.md` and `.txt` by default. A project may add endings in `folder.texts`, such as `.html`, `.css`, `.js`, `.py`, `.sql`, `.yaml` or `.json`. Never `.csv`, `.desktop` or a binary file: such a setting is refused. The tool names the endings it takes.
+
+A text of any other ending is read by `open_file` as it stands, not stripped as a page is, so `change_text` works on it letter for letter. In such a file only a reference to a result held in this run is filled in, such as `{p1.total}`; everything else in braces (`{color: red}`, `${name}`, `{x}`, `{{ x }}`) is kept as it is, without a refusal. `.md` and `.txt` keep their strict reading.
+
+Files are downloaded as they are. `?preview=true` gives their text as data, never a rendered page.
 
 ## Over HTTP
 
@@ -68,5 +76,6 @@ await folder.put(Principal(user_id="ana"), "plan.csv", b"month,events\n")
 | `folder.max_bytes` | 25,000,000 | size of one file |
 | `folder.max_files` | 500 | files of one person |
 | `folder.max_total_bytes` | 500,000,000 | size of all files of one person |
+| `folder.texts` | `.md`, `.txt` | endings of the texts `save_text` may write; never `.csv` or a binary file |
 
 `features.folder: false` switches it off. The files lie on the server's disk: with several servers, give them a shared one.

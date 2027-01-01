@@ -4,6 +4,7 @@
 
 The first version. What it can do: [README](README.md). How to use it: [documentation](documentation/README.md).
 
+- `save_text` and `change_text` write typed figures where the agent's `figures` check is `log` or `off`; such a file is not from code, is marked as typed and not confirmed, and keeps the mark. `folder.texts` adds endings such as `.html`, `.sql` or `.py`; `open_file` reads them as they stand, and braces in code are kept unless they name a held result.
 - Team skills: `/skills/shared` keeps skills for the whole team, given to each agent that names one in `skills:` from its next question on, on every server that shares the database (migration 0031). A person's own skill of the same name wins for that person. `GET /agents/specs` carries each agent's `labels`.
 - `GET /agents/parts` tells an editor what an agent written over HTTP may name: models, tools, MCP servers with their tools, skills, collections and members.
 - `server.serve_saved` serves agents made over HTTP from the moment they are saved, without a restart. It is off by default.
