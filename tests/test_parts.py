@@ -93,7 +93,7 @@ async def test_an_editor_is_told_all_that_a_draft_may_name(tmp_path: Path) -> No
     assert gone["tools"] == []
     assert "didn't list its tools" in gone["problem"]
     assert "127.0.0.1" not in str(got), "an address may hold a secret"
-    assert got["skills"] == [{"name": "greeting", "description": "How we greet people."}]
+    assert got["skills"] == [{"name": "greeting", "description": "How we greet people.", "source": "files", "on": True}]
     assert got["collections"] == [{"name": "handbook", "about": "How we work"}]
     assert got["members"][0] == {"name": "desk", "label": "Desk", "description": "Answers people",
                                  "kind": "orchestrator"}

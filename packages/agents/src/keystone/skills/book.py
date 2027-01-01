@@ -139,7 +139,7 @@ class Skills:
 
     async def team_all(self) -> list[TeamSkill]:
         """By name, those that are off too."""
-        return await (await self.team.store()).all()
+        return await (await self.team()).all()
 
     async def _team_one(self, name: str) -> TeamSkill:
         return existing(next((s for s in await self.team_all() if s.name == name), None), f"team skill '{name}'")
@@ -169,7 +169,7 @@ class Skills:
         if len(shared) >= self.config.shared_most:
             raise SkillError(f"the team has {self.config.shared_most} skills already", fix="delete one first")
         made = TeamSkill(**said, on=on, changed_by=person.user_id)
-        kept = await (await self.team.store()).put(made, based_on=0)
+        kept = await (await self.team()).put(made, based_on=0)
         if kept is None:
             raise self._taken(name)
         return kept
@@ -185,14 +185,14 @@ class Skills:
                                  source=source if source_given else before.source)
         updated = before.model_copy(update=said | {"on": before.on if on is None else on, "changed_at": utcnow(),
                                                    "changed_by": person.user_id})
-        kept = await (await self.team.store()).put(updated, based_on=revision)
+        kept = await (await self.team()).put(updated, based_on=revision)
         if kept is None:
             raise self._changed(name)
         return kept
 
     async def team_delete(self, person: Principal, name: str, *, revision: int) -> None:
         before = await self._team_one(name)
-        if before.revision != revision or not await (await self.team.store()).remove(name, revision):
+        if before.revision != revision or not await (await self.team()).remove(name, revision):
             raise self._changed(name)
 
     @staticmethod
