@@ -95,7 +95,7 @@ class Expect(Strict):
     list_: Any = Field(default=None, alias="list")
     """Names: a list, or `{items, ordered, among}`."""
     contains: list[Any] | str = Field(default_factory=list)
-    """Words the answer must say, outside its tables; of a list inside, any one."""
+    """Words the answer must say, in its text or a table in it; of a list inside, any one."""
     excludes: list[Any] | str = Field(default_factory=list)
     """Words that may stand nowhere in it."""
     matches: str | None = None
