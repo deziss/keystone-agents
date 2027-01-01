@@ -182,6 +182,18 @@ async def test_forgetting_a_person_removes_what_is_kept_and_wipes_their_running_
 
 
 @pytest.mark.asyncio
+async def test_taking_a_computer_away_deletes_what_is_kept(tmp_path: Path) -> None:
+    found = computers_with_keys(tmp_path)
+    for who in (ANA, BEN):
+        found.signins.save(who.hashed_id(), STATE)  # type: ignore[union-attr]
+    one, _ = place_of(tmp_path, found, ANA)
+    found._all[one.key] = one
+    await found.remove(ANA)
+    assert found.signins.load(ANA.hashed_id()) is None  # type: ignore[union-attr]
+    assert found.signins.load(BEN.hashed_id()) == STATE  # type: ignore[union-attr]
+
+
+@pytest.mark.asyncio
 async def test_a_place_without_keys_refuses_to_start_when_sign_ins_are_kept(tmp_path: Path) -> None:
     found = Computers(ComputerConfig(machine="ready", keep_sign_ins=True), tmp_path / "project")
     with pytest.raises(ConfigError):

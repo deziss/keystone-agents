@@ -463,7 +463,7 @@ class Computers:
                 await computer.net.close()
 
     async def remove(self, person: Principal, thread: str | None = None) -> None:
-        """Take the person's computer away, with its files and sign-ins."""
+        """Take the person's computer away, with its files and sign-ins, also those that are kept for the next one."""
         key = self.key(person, thread)
         found = self._all.pop(key, None)
         folder = (self.root / self.config.folder / key).resolve()
@@ -473,6 +473,8 @@ class Computers:
         await asyncio.to_thread(machine.remove)
         await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
         kept_word(folder).unlink(missing_ok=True)
+        if self.signins is not None and person.user_id != ANONYMOUS.user_id:
+            self.signins.forget(person.hashed_id())  # last: nothing is saved any more once its machine is gone
 
     async def forget(self, thread: str) -> None:
         """What a deleted chat leaves behind: its own computer, and what the person allowed in it."""

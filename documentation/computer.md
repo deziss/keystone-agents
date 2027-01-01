@@ -149,7 +149,7 @@ docker compose -f computers.yaml up -d
 keystone must run in a container of the same machine and see their folders; the top of the file shows the lines to add to its service.
 
 - **Two containers each.** Commands run in one that has no way to any network, not even to keystone. The browser is in the other, and goes through keystone as above. Neither has any capability, and their disks are read-only apart from a little memory.
-- **Nothing stays.** When a computer is given back (`DELETE /computer`, or unused for `idle_minutes`), its containers end, and Docker starts them anew, empty. Use a [folder](folder.md) for files that should last. Sign-ins don't, unless `keep_sign_ins` is set: see [keeping sign-ins](#keeping-sign-ins).
+- **Nothing stays.** When a computer is taken away (`DELETE /computer`) or unused for `idle_minutes`, its containers end, and Docker starts them anew, empty. Use a [folder](folder.md) for files that should last. Sign-ins don't, unless `keep_sign_ins` is set: see [keeping sign-ins](#keeping-sign-ins).
 - After each command, whatever it left running is ended.
 - When all are in use, the next person is told so. One that nobody used or watched for a minute is taken back for them.
 - `terminal_sites` doesn't work here.
@@ -159,7 +159,7 @@ keystone must run in a container of the same machine and see their folders; the 
 With `keep_sign_ins: true` (on `machine: ready` only, and off by default), a person stays signed in on their next computer. The server keeps each person's cookies and site storage, sealed under the keys of `connectors: keys:` (the same keys that seal the accounts of the connected apps), in a file of its own per person and workspace, under the `folder` of `computer`. It is not in any container.
 
 - It is put into the person's place before its browser starts, kept when the place is given back and every three minutes while it is used, and wiped from the place when it is given back. If the wipe is not confirmed, the place still ends, and the next container starts empty.
-- `Computers.forget_sign_ins(person)` deletes what is kept for someone, and wipes their running place.
+- `Computers.forget_sign_ins(person)` deletes what is kept for someone, and wipes their running place. `DELETE /computer`, by which a person takes their computer away, deletes it too.
 - Strangers, and `per: chat`, keep nothing.
 - A file larger than 2 MB is not kept: the last one stays.
 - Not kept: sessionStorage, IndexedDB and caches. The cookies and the localStorage of each site are.
