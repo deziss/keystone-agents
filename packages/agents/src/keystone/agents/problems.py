@@ -26,7 +26,7 @@ from keystone.core.errors import Location, Problem
 from keystone.core.specs import AgentSpec
 from keystone.core.tooling import field_problems
 from keystone.mcp.problems import mcp_problems
-from keystone.media.book import unoffered
+from keystone.media.book import offered_in, unoffered
 from keystone.models import ConfiguredModels
 from keystone.rag import knowledge_problems
 from keystone.tools import (
@@ -54,8 +54,7 @@ def agent_problems(ks: Keystone, agents: Mapping[str, AgentSpec], locate: Locate
     found += mcp_problems(agents, ks.mcp)
     found += request_problems(agents, ks.pack, ks.features)
     found += spending_problems(agents, ks.spending, getattr(ks.models, "default", None), _tool_models(ks))
-    media = ks.services.get("media")
-    found += unoffered(agents, bool(media is not None and media.offered()))
+    found += unoffered(agents, bool(offered_in(ks.project, ks.services.get("media"))))
     found += _memory_problems(ks, agents) + remote_problems(ks, agents, locate) + _context_problems(ks, agents)
     return found + library_problems(agents, ks.pack, ks.builder.root) + crowded_agents(ks.builder, agents)
 

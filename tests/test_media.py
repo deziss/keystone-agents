@@ -12,6 +12,7 @@ from langchain_core.messages import ToolMessage
 
 from keystone.agents import Keystone
 from keystone.agents.unattended import Unattended
+from keystone.cli.check import project_problems
 from keystone.core.events import subscribe
 from keystone.core.principal import Principal
 from keystone.core.results import utcnow
@@ -307,6 +308,26 @@ async def test_without_a_key_nothing_is_offered_and_the_agent_still_loads(tmp_pa
     assert not media
     assert any(p.code == "media.unoffered" and p.severity == "warning" for p in keystone.problems())
     assert not [p for p in keystone.problems() if p.severity == "error" and "make_media" in p.message]
+
+
+@pytest.mark.parametrize(("key", "kinds", "codes"), [
+    ("abc", "picture", []), ("", "picture", ["media.unoffered"]),
+    ("abc", "film", ["config.invalid", "media.unoffered"])])
+def test_the_check_of_a_project_knows_what_is_offered(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, key: str,
+                                                      kinds: str, codes: list[str]) -> None:
+    """`keystone check` makes no server, and so no service."""
+    monkeypatch.setenv("FAL_KEY_HERE", key)
+    (tmp_path / "keystone.yaml").write_text(f"""version: 1
+default_model: main
+models: {{main: {{provider: openai, model: x, api_key: "env:NO_SUCH_KEY:-none"}}}}
+agents: {{desk: {{kind: worker, description: d, prompt: p, report: text, tools: [make_media]}}}}
+entry: [desk]
+media:
+  providers: {{fal: {{kind: fal, api_key: "env:FAL_KEY_HERE"}}}}
+  kinds: {{{kinds}: {{provider: fal, model: m}}}}
+""")
+    _, problems = project_problems(tmp_path)
+    assert [p.code for p in problems] == codes
 
 
 async def test_the_key_is_in_no_event_and_no_repr(tmp_path: Any) -> None:
