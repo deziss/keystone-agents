@@ -14,3 +14,6 @@ class SkillsConfig(Strict):
     shown: int = Field(default=20, ge=1, description=(
         "skills an agent is told of with a question, those that fit it best; it can still open the others by name"))
     model: str | None = Field(default=None, description="who writes one down from a chat (default: the default model)")
+    shared_most: int = Field(default=200, ge=1, description="skills the team may share, which agents name by `skills:`")
+    shared_chars: int = Field(default=20_000, ge=1, description=(
+        "how long one of the team's may be; a longer one is refused, never cut"))

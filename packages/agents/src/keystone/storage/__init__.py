@@ -34,6 +34,7 @@ from keystone.storage.skills import LastingSkills, Skill, SkillsHere, SkillStore
 from keystone.storage.specs import LastingSpecs
 from keystone.storage.spending import Day, LastingSpending, SpendingHere, SpendingStore
 from keystone.storage.standing import Change, LastingStanding, StandingHere, StandingStore
+from keystone.storage.team_skills import LastingTeamSkills, TeamSkill, TeamSkillsHere, TeamSkillStore
 from keystone.storage.todos import LastingTodos, TodosHere, TodoStore
 
 __all__ = [
@@ -92,6 +93,7 @@ __all__ = [
            "LastingSpecs",
            "LastingSpending",
            "LastingStanding",
+           "LastingTeamSkills",
            "LastingTodos",
            "McpServer",
            "McpServerStore",
@@ -136,6 +138,9 @@ __all__ = [
            "Storage",
            "StorageConfig",
            "StorageError",
+           "TeamSkill",
+           "TeamSkillStore",
+           "TeamSkillsHere",
            "TodoStore",
            "TodosHere",
            "TooManyRunsError",

@@ -40,6 +40,7 @@ from keystone.core.run import current
 from keystone.core.specparts import Filesystem
 from keystone.core.specs import AgentSpec
 from keystone.core.tooling import with_meta
+from keystone.storage.team_skills import TEAM_NAME
 
 SKILLS = "/skills/"
 ALL = ("ls", "read_file", "write_file", "edit_file", "delete", "glob", "grep", "execute")
@@ -81,17 +82,30 @@ class _Shelf(BackendProtocol):
 
 
 def skill_folders(spec: AgentSpec, pack: Pack | None, root: Path) -> dict[str, Path]:
-    """The agent's skills by name: a skill of the pack, a folder with a SKILL.md, or a folder of such folders."""
-    known = {p.name: p for p in pack.skills} if pack is not None else {}
+    """The agent's skills in files by name: a skill of the pack, a folder with a SKILL.md, or a folder of such folders.
+    A plain name of none of these is one of the team's shared skills, which are given while the app runs; anything else
+    was meant to be a folder."""
     found: dict[str, Path] = {}
     for ref in spec.skills:
-        folder = known.get(ref) or (root / ref).resolve()
-        inside = [folder] if (folder / "SKILL.md").is_file() else sorted(p.parent for p in folder.glob("*/SKILL.md"))
-        if not inside:
+        inside = _inside(ref, pack, root)
+        if not inside and not TEAM_NAME.fullmatch(ref):
             raise ConfigError(f"{spec.name}: no skill '{ref}'", fix="name a skill of the pack, a folder with a "
-                              "SKILL.md, or a folder of such folders")
+                              "SKILL.md, a folder of such folders, or a skill the team shares")
         found |= {p.name: p for p in inside}
     return found
+
+
+def team_names(spec: AgentSpec, pack: Pack | None, root: Path) -> list[str]:
+    """The agent's skills that are not in files: the team's shared ones, kept in the store and read at each run."""
+    return [ref for ref in spec.skills if not _inside(ref, pack, root)]
+
+
+def _inside(ref: str, pack: Pack | None, root: Path) -> list[Path]:
+    known = {p.name: p for p in pack.skills} if pack is not None else {}
+    folder = known.get(ref) or (root / ref).resolve()
+    if (folder / "SKILL.md").is_file():
+        return [folder]
+    return sorted(p.parent for p in folder.glob("*/SKILL.md")) if folder.is_dir() else []
 
 
 def library_problems(agents: Mapping[str, AgentSpec], pack: Pack | None, root: Path) -> list[Problem]:
@@ -106,6 +120,10 @@ def library_problems(agents: Mapping[str, AgentSpec], pack: Pack | None, root: P
         except (KeystoneError, ValueError) as exc:
             found.append(Problem(code="agents.library", severity="error", message=f"{name}: {exc}",
                                  location=Location(path=f"agents.{name}")))
+        found += [Problem(code="agents.library", severity="warning", location=Location(path=f"agents.{name}"),
+                          message=f"{name}: no file has the skill '{ref}', so it is looked for among the team's shared "
+                                  "ones while the app runs") for ref in team_names(spec, pack, root)
+                  if TEAM_NAME.fullmatch(ref)]
     return found
 
 

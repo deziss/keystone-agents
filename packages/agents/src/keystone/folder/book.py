@@ -124,6 +124,8 @@ class Folder:
             elif there is not None and kept.by is not None and there.by != kept.by:
                 raise FolderError(f"{kept.path} was written by {there.by or 'the person'}, and a file has one writer",
                                   fix="write a file of your own, under another name")
+            if there is not None and there.typed and kept.by is not None:
+                kept = kept.model_copy(update={"typed": True})  # the mark stays with the file
             others = [k for path, k in known.items() if path != kept.path]
             if len(others) >= limits.max_files:
                 raise FolderError(f"there are {limits.max_files} files already", fix="the person can delete some")

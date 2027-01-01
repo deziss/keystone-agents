@@ -11,6 +11,7 @@ from keystone.agents.advisor import advisor_of
 from keystone.agents.again import ask_again_tool
 from keystone.agents.board import board_tools
 from keystone.agents.code import CODE_TOOLS
+from keystone.agents.library import team_names
 from keystone.agents.machines import tools_on
 from keystone.agents.members import delegate_tool
 from keystone.agents.notes import note_tools
@@ -35,6 +36,7 @@ from keystone.tools import (
     NOTE_TOOLS,
     OWN_AGENT_TOOLS,
     REQUEST_TOOLS,
+    SKILL,
     SKILL_TOOLS,
     STANDING_TOOLS,
     TODO_TOOLS,
@@ -78,6 +80,8 @@ def tools_of(team: Builder, spec: AgentSpec) -> list[BaseTool]:
     tools = served + build_tools([r for r in spec.tools if not (isinstance(r, str) and r in elsewhere)], defined)
     names = {t.name for t in tools}
     tools += build_tools([n for n in _given(team, spec, made) if n not in names], defined)
+    if team_names(spec, team.pack, team.root) and SKILL not in names and SKILL in defined:
+        tools += build_tools([SKILL], defined)  # an agent that names a team skill opens it, and needs no more for that
     if isinstance(spec, OrchestratorSpec) and spec.member_refs():
         planning = spec.planning if on.planning else "off"
         work: list[BaseTool] = [] if planning == "always" else [delegate_tool(spec, team)]

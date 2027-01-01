@@ -44,6 +44,8 @@ class Editing:
     before_save: list[Callable[[AgentSpec], Awaitable[Sequence[Problem]]]]
     """Each asked before a new version of an agent is saved: what it answers is why it is refused. An earlier version
     can be brought back whatever they say."""
+    checks: list[Callable[[AgentSpec], Awaitable[Sequence[Problem]]]]
+    """Each asked what an editor should be told of a version, warnings too. A warning does not stop a save."""
 
     async def open(self) -> None:
         raise NotImplementedError
@@ -77,7 +79,8 @@ class Editing:
     async def problems_with(self, spec: AgentSpec) -> list[Problem]:
         """What would keep this version of an agent from being saved. Nothing is changed."""
         await self.refresh()
-        return await self.registry.problems_with(with_prompts(spec, self.builder.root))
+        found = await self.registry.problems_with(with_prompts(spec, self.builder.root))
+        return [*found, *[p for asked in self.checks for p in await asked(spec)]]
 
     def drafted(self, spec: AgentSpec) -> Builder:
         """The agents of now with this version of one among them. Nothing is changed."""
@@ -90,7 +93,7 @@ class Editing:
         `based_on`: the number of the version it was made from; refused if somebody saved another since."""
         await self.open()
         spec = with_prompts(spec, self.builder.root)
-        if problems := [p for asked in self.before_save for p in await asked(spec)]:
+        if problems := [p for asked in self.before_save for p in await asked(spec) if p.severity == "error"]:
             raise SpecRefusedError(f"agent '{spec.name}' was not saved: {len(problems)} problem(s)", problems=problems)
         saved = await self.registry.save(spec, by=by, note=note, based_on=based_on)
         await self.refresh()

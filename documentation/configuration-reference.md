@@ -466,6 +466,7 @@ Evals: `keystone eval` runs cases against the project's agents.
 | `read.max_unpacked_bytes` | whole number | `300000000` | size of an Office file once unpacked |
 | `read.seconds` | number | `60` | time for one file |
 | `read.memory_mb` | whole number | `2048` | memory for one file |
+| `texts` | list of text | `[".md", ".txt"]` | endings of the texts `save_text` may write, such as .md, .html or .sql; they are read as they stand. Never .csv or a binary file |
 
 ## improve
 
@@ -659,6 +660,8 @@ How agents learn from their mistakes: `keystone improve`.
 | `chars` | whole number | `6000` | how long one may be; a longer one is refused, never cut |
 | `shown` | whole number | `20` | skills an agent is told of with a question, those that fit it best; it can still open the others by name |
 | `model` | text |  | who writes one down from a chat (default: the default model) |
+| `shared_most` | whole number | `200` | skills the team may share, which agents name by `skills:` |
+| `shared_chars` | whole number | `20000` | how long one of the team's may be; a longer one is refused, never cut |
 
 ## todos
 
