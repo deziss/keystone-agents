@@ -23,6 +23,7 @@ from typing import Any
 
 sys.path.append(str(Path(__file__).parent))  # `python -I` leaves it out
 
+import recording
 import screen
 from browser import PROXY_PORT, Browser, Desk
 from link import Link
@@ -34,11 +35,17 @@ NET = Path(os.environ.get("KEYSTONE_NET", "/run/net/net.sock"))
 LONGEST = 64 * 1024 * 1024
 TERMINAL = b"TERMINAL * HTTP/1.1\r\n\r\n"
 """What asks keystone for a terminal where commands run. No page can have a browser say this: it always names a site."""
-ON_A_PAGE = {"look", "open", "act", "secret", "where"}
+ON_A_PAGE = {"look", "open", "act", "secret", "where", "watch"}
 """What a chat does on its own page (`who`), while others do so on theirs."""
-ON_ALL = {"screen", "point", "where", "handed", "show", "leave"}
+ON_ALL = {"screen", "point", "where", "handed", "show", "leave", "signins_put", "signins_get", "signins_wipe"}
 """What the whole machine is needed for: it waits until nobody is on a page."""
+ON_FILES = {"read", "drop"}
+"""What is read from, or deleted of, the recordings: nothing of a page, so a chat needn't wait for its page."""
 A_CAPTCHA = "a captcha asks for a human there, and it was left alone"
+
+
+def browser_home() -> Path:
+    return Path(os.environ.get("HOME", "/home/agent"))
 
 
 class Hand:
@@ -49,6 +56,10 @@ class Hand:
     async def answer(self, asked: dict[str, Any]) -> dict[str, Any]:
         do, who = asked.pop("ask"), asked.pop("who", None) or ""
         self.browser.way = asked.pop("way", None) or self.browser.way
+        if do in ON_FILES:
+            return dict(await getattr(self, f"do_{do}")(**asked))
+        if do == "watch_stop":  # not waiting for the page: the recording on it is what it ends
+            return await self.browser.desk(who).stop_recording()
         if do == "glance":
             return {"picture": base64.b64encode(await self.browser.desk(who).glance()).decode()}
         if do in ON_A_PAGE and not asked.get("screen"):
@@ -87,6 +98,37 @@ class Hand:
     async def do_leave(self, desk: Desk) -> dict[str, Any]:
         await self.browser.leave(desk.who)
         return {}
+
+    async def do_watch(self, desk: Desk, url: str, length: float = 60) -> dict[str, Any]:
+        """Open the page and record its main video, picture and sound, for `length` seconds at most."""
+        page = await desk.open()
+        try:
+            await page.goto(url, wait_until="domcontentloaded", timeout=30_000)
+        except Exception as exc:
+            raise Refused(f"the page did not open: {str(exc).splitlines()[0][:200]}") from None
+        return await desk.record(min(max(float(length), 1.0), recording.MOST_SECONDS))
+
+    async def do_read(self, name: str, offset: int = 0) -> dict[str, Any]:
+        """The next piece of a recording, as base64; empty when it is all read."""
+        piece = recording.read_piece(browser_home(), name, int(offset))
+        return {"data": base64.b64encode(piece).decode()}
+
+    async def do_drop(self, name: str) -> dict[str, Any]:
+        recording.drop(browser_home(), name)
+        return {}
+
+    async def do_signins_put(self, _: Desk, state: dict[str, Any]) -> dict[str, Any]:
+        """The person's kept sign-ins, before the browser starts: they are put into it then."""
+        if self.browser.context is not None:
+            raise Refused("the browser is running already: the sign-ins are put in before it starts")
+        self.browser.carried = state
+        return {}
+
+    async def do_signins_get(self, _: Desk) -> dict[str, Any]:
+        return {"state": await self.browser.snapshot()}
+
+    async def do_signins_wipe(self, _: Desk) -> dict[str, Any]:
+        return {"wiped": await self.browser.wipe()}
 
     async def do_look(self, desk: Desk, html: bool = False) -> dict[str, Any]:
         return await desk.seen(html=html)

@@ -11,7 +11,7 @@ import logging
 import re
 import shutil
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import takewhile
@@ -22,15 +22,22 @@ from keystone.computer.config import ComputerConfig
 from keystone.computer.machine import ComputerError, ComputerRefusedError, DockerMachine, Machine
 from keystone.computer.net import Net, join, kept_word
 from keystone.computer.ready import ReadyMachine, places
+from keystone.computer.signins import Sealing, SignIns
 from keystone.computer.ssh import SshMachine
-from keystone.core.addresses import host_of
-from keystone.core.errors import KeystoneError
+from keystone.core.addresses import host_of, on_site
+from keystone.core.errors import ConfigError, KeystoneError
 from keystone.core.plugins import build_impl
 from keystone.core.principal import ANONYMOUS, Principal
 
 log = logging.getLogger("keystone.computer")
 LOOK_EVERY_S = 30.0
 READ_S = 3.0
+WATCH_S = 1_800
+"""The longest a video is recorded: half an hour."""
+WATCH_MARGIN_S = 120
+"""What a recording may take beyond its length, to load the page and to write the file."""
+KEEP_EVERY_S = 180.0
+"""How often the sign-ins of a running computer are kept, besides when it is given back."""
 """How long a terminal that can't be used says so."""
 LEFT_ALONE_S = 60.0
 """A computer used or watched so lately is taken from nobody for somebody else."""
@@ -90,6 +97,12 @@ class Computer:
     on_hand: list[Callable[[Computer, Hand], Awaitable[None]]] = field(default_factory=list)
     """Called before it changes hands, with whom it goes to."""
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    recording: bool = False
+    """A video of this computer is being recorded now: one at a time."""
+    keeps: bool = False
+    """Its person's sign-ins are kept (`keep_sign_ins`)."""
+    kept: float = 0.0
+    """When they were last kept."""
     running: bool = False
     asking: int = 0
     """How many requests are going on."""
@@ -159,6 +172,7 @@ class Computer:
             found = await self.machine.ask(what, **fields)
         finally:
             self.asking -= 1
+            self.used = time.monotonic()  # idle counts from the end of a request, not from its start
         if self.net is not None and found.get("url"):
             found["reached"] = self.net.reached(found["url"])
         self.shown = self.shown or what == "show" or str(found.get("url") or "").startswith(("http://", "https://"))
@@ -168,6 +182,19 @@ class Computer:
         if "text" in found and self.hand == "agent" and not found.get("captcha"):  # it is through, or never met one
             self.tried.pop(host_of(found["url"] or ""), None)
         return found
+
+
+@dataclass(frozen=True)
+class Recording:
+    """A video that was recorded on a computer, as WebM, until it was read: `fetch` gives it in pieces."""
+
+    name: str
+    bytes: int
+    seconds: float
+    stopped: str
+    """Why it ended: `ended` (the video ended, or began again, or went on to another), `time` (the length was reached),
+    `size` (the most bytes), `asked` (the person pressed Stop: what was there is kept), or `broken` (the video stood
+    still for 30 seconds, or gave an error, after something was recorded: what was recorded is given)."""
 
 
 @dataclass(eq=False)
@@ -202,6 +229,39 @@ class Desk:
         if not site or host_of(url) != site:
             raise ComputerRefusedError(f"the page is no longer on {site or 'that site'}: nothing was typed")
         await self.ask("secret", ref=ref, value=value, for_person=True)
+
+    async def watch(self, url: str, length: float) -> Recording:
+        """Open the page, play its main video with sound and record picture and sound, until it ends or `length` seconds
+        have passed. Only one at a time for each computer."""
+        computer = self.computer
+        if computer.recording:
+            raise ComputerRefusedError("a video is being recorded on this computer already: wait until it is done")
+        computer.recording = True
+        try:
+            found = await self.ask("watch", url=url, length=length, seconds=length + WATCH_MARGIN_S)
+        finally:
+            computer.recording = False
+        return Recording(str(found["name"]), int(found["bytes"]), float(found["seconds"]), str(found["stopped"]))
+
+    async def stop_watch(self) -> bool:
+        """Ends the recording going on here, as the person asks (Stop): what is there is kept, `asked`. Not waiting for
+        the desk, which the recording holds. False: nothing was being recorded."""
+        answer = await self.computer.ask("watch_stop", who=self.chat or "")
+        return bool(answer.get("running"))
+
+    async def fetch(self, recording: Recording) -> AsyncIterator[bytes]:
+        """The recording in pieces, as they are read from the computer. It is deleted there once read, or given up."""
+        offset = 0
+        try:
+            while True:
+                piece = base64.b64decode((await self.computer.ask("read", name=recording.name, offset=offset))["data"])
+                if not piece:
+                    return
+                yield piece
+                offset += len(piece)
+        finally:
+            with contextlib.suppress(KeystoneError):  # the place may have been given back meanwhile
+                await self.computer.ask("drop", name=recording.name)
 
     def element(self, ref: str | None) -> tuple[str, str]:
         """What a `ref` of the page is, and what it is called: ("button", "Book it")."""
@@ -246,6 +306,8 @@ class Computers:
     def __init__(self, config: ComputerConfig, root: Path, blocked: Sequence[str] = ()) -> None:
         """`blocked`: sites that are closed to agents, but not to the person."""
         self.config, self.root, self.blocked = config, root, list(blocked)
+        self.signins: SignIns | None = None
+        """What keeps the sign-ins (`keep_sign_ins`), once `use_sealer` has given it the keys."""
         self.make: Callable[[str, Path], Machine] = self._machine
         self.on_hand: list[Callable[[Computer, Hand], Awaitable[None]]] = []
         """What each computer calls before it changes hands."""
@@ -254,6 +316,11 @@ class Computers:
         self._all: dict[str, Computer] = {}
         self._watch: asyncio.Task[None] | None = None
         self._starting = asyncio.Lock()
+
+    def use_sealer(self, sealer: Sealing) -> None:
+        """Seal the kept sign-ins with these keys: the connectors' own, which the project names under `connectors:`."""
+        self.signins = SignIns(self.root / self.config.folder / "sign-ins", sealer,
+                               self.config.name or str(self.root.resolve()))
 
     def _machine(self, key: str, net: Path) -> Machine:
         if self.config.machine == "docker":
@@ -298,8 +365,13 @@ class Computers:
                 folder = (self.root / self.config.folder / key).resolve()
                 machine = self.make(key, folder)
                 net = Net(folder, self.config, self.blocked) if machine.through_us else None
-                found = self._all[key] = Computer(key, machine, net, person.hashed_id(),
-                                                       on_hand=self.on_hand)
+                if self.config.keep_sign_ins and self.signins is None:
+                    raise ConfigError("`keep_sign_ins` needs keys to seal the sign-ins with",
+                                      fix="name them under `connectors: keys:`, as `env:NAME`")
+                keeps = (self.signins is not None and self.config.per == "person"
+                         and person.user_id != ANONYMOUS.user_id)
+                found = self._all[key] = Computer(key, machine, net, person.hashed_id(), on_hand=self.on_hand,
+                                                  keeps=keeps)
                 if net is not None and self.config.desktop:
                     net.terminal = found.terminal
             await self._room(found)
@@ -313,6 +385,8 @@ class Computers:
                 await found.net.open(found.machine.net)  # which one it is shows only now
             if found.net is not None and found.machine.linked:
                 await found.net.link(found.machine.by_hand("link"))
+            if found.keeps and not found.running:
+                await self._put(found)
             found.running, found.used = True, time.monotonic()
         return found
 
@@ -332,8 +406,54 @@ class Computers:
         for one in free[:over]:
             await self.stop(one)
 
+    async def _put(self, found: Computer) -> None:
+        """The kept sign-ins of the person go into the new place, before its browser starts. If that fails, it ends."""
+        try:
+            kept = self.signins.load(found.owner) if self.signins is not None else None
+            if kept is not None and isinstance(found.machine, ReadyMachine):
+                await found.machine.ask("signins_put", state=kept)
+        except Exception:
+            await asyncio.to_thread(found.machine.stop)
+            raise
+
+    async def _keep(self, computer: Computer, *, wipe: bool = False) -> None:
+        """Keep what the person's browser holds now; with `wipe`, then take it out of the place. A place whose wiping is
+        not confirmed still ends when it is given back, and a new container comes with nothing in it."""
+        if not (computer.keeps and self.signins is not None and isinstance(computer.machine, ReadyMachine)):
+            return
+        computer.kept = time.monotonic()
+        try:
+            state = (await computer.machine.ask("signins_get"))["state"]
+            if state is not None:
+                self.signins.save(computer.owner, state)
+        except Exception:
+            log.exception("the sign-ins of a computer could not be kept; the last ones kept stay")
+        if wipe:
+            await self._wipe(computer)
+
+    async def _wipe(self, computer: Computer) -> bool:
+        try:
+            if (await computer.machine.ask("signins_wipe")).get("wiped"):
+                return True
+        except Exception:  # noqa: S110 - it is reported below; the place ends anyway
+            pass
+        log.error("a computer could not be wiped; it is given back empty, by ending its containers")
+        return False
+
+    async def forget_sign_ins(self, person: Principal) -> None:
+        """Delete the sign-ins kept for a person, and take out of their running computer what it holds."""
+        if self.signins is None:
+            return
+        self.signins.forget(person.hashed_id())
+        for one in list(self._all.values()):
+            if one.owner == person.hashed_id() and one.running and isinstance(one.machine, ReadyMachine):
+                async with one.lock:
+                    await self._wipe(one)
+
     async def stop(self, computer: Computer) -> None:
         async with computer.lock:
+            if computer.running:
+                await self._keep(computer, wipe=True)
             computer.running, computer.hand, computer.shown = False, "agent", False
             computer.desks.clear()
             if computer.net is not None:
@@ -343,7 +463,7 @@ class Computers:
                 await computer.net.close()
 
     async def remove(self, person: Principal, thread: str | None = None) -> None:
-        """Take the person's computer away, with its files and sign-ins."""
+        """Take the person's computer away, with its files and sign-ins, also those that are kept for the next one."""
         key = self.key(person, thread)
         found = self._all.pop(key, None)
         folder = (self.root / self.config.folder / key).resolve()
@@ -353,6 +473,8 @@ class Computers:
         await asyncio.to_thread(machine.remove)
         await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
         kept_word(folder).unlink(missing_ok=True)
+        if self.signins is not None and person.user_id != ANONYMOUS.user_id:
+            self.signins.forget(person.hashed_id())  # last: nothing is saved any more once its machine is gone
 
     async def forget(self, thread: str) -> None:
         """What a deleted chat leaves behind: its own computer, and what the person allowed in it."""
@@ -371,12 +493,45 @@ class Computers:
     async def _keep_watch(self) -> None:
         while True:
             await asyncio.sleep(LOOK_EVERY_S)
-            late = time.monotonic() - self.config.idle_minutes * 60
-            for one in [c for c in self._all.values() if c.running and c.used < late]:
-                try:
-                    await self.stop(one)
-                except Exception:
-                    log.exception("a computer could not be stopped")
+            for one in [c for c in self._all.values() if c.running and c.keeps and not c.asking
+                        and time.monotonic() - c.kept >= KEEP_EVERY_S]:
+                with contextlib.suppress(Exception):
+                    await self._keep(one)
+            await self.stop_idle()
+
+    async def stop_idle(self) -> None:
+        """Stop those unused for `idle_minutes`. One with requests going on, or that the person has in hand, is not
+        idle: it is in use, or theirs."""
+        late = time.monotonic() - self.config.idle_minutes * 60
+        for one in [c for c in self._all.values()
+                    if c.running and c.used < late and not c.asking and c.hand == "agent"]:
+            try:
+                await self.stop(one)
+            except Exception:
+                log.exception("a computer could not be stopped")
+
+    async def watch(self, person: Principal, thread: str | None, url: str, length: float) -> Recording:
+        """Record the main video of a page on the person's computer, for `length` seconds at most (`WATCH_S`). The sites
+        closed to agents stay closed; the address rules of `net.py` still apply to each address the browser reaches."""
+        if not 0 < length <= WATCH_S:
+            raise ComputerRefusedError(f"a video is recorded for {WATCH_S // 60} minutes at most")
+        if on_site(url, self.blocked):
+            raise ComputerRefusedError(f"{host_of(url)} is closed to agents here")
+        computer = await self.ready(person, thread)
+        return await computer.desk(thread).watch(url, length)
+
+    async def stop_watch(self, person: Principal, thread: str | None) -> bool:
+        """Stop the recording going on in a chat of the person's computer: see `Desk.stop_watch`."""
+        computer = self.of(person, thread)
+        if computer is None or not computer.running:
+            return False
+        return await computer.desk(thread).stop_watch()
+
+    async def fetch(self, person: Principal, thread: str | None, recording: Recording) -> AsyncIterator[bytes]:
+        """The recording, in pieces, from the person's computer: see `Desk.fetch`."""
+        computer = await self.ready(person, thread)
+        async for piece in computer.desk(thread).fetch(recording):
+            yield piece
 
     async def close(self) -> None:
         """Stop those this process started. Their files stay."""

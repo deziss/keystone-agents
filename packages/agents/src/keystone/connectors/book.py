@@ -53,6 +53,8 @@ class Connectors:
         store: StoreInUse[ConnectionStore] = StoreInUse(keystone, connections, ConnectionsHere, LastingConnections)
         self._drafts: StoreInUse[DraftStore] = StoreInUse(keystone, drafts, DraftsHere, LastingDrafts)
         self.accounts = Accounts(self.config, self.providers, store)
+        if keystone.computers.config.keep_sign_ins and self.config.keys:  # the same keys seal what is kept there
+            keystone.computers.use_sealer(self.accounts.sealer)
         self.outbox = Outbox(self.config, self.accounts, self._drafts, keystone.file, keystone.display)
         keystone.services["connectors"] = self
         keystone.on_forget.append(self._chat_deleted)

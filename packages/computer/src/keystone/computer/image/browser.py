@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
+import shutil
 import time
 from mimetypes import guess_type
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, quote_plus
 
+import recording
 from screen import DOCK, HEIGHT, WIDTH, Refused, mouse, run
 
 HOME = Path(os.environ.get("HOME", "/home/agent"))
@@ -49,6 +52,84 @@ WAITS_S = 20
 UNSEEN = "size=invisible"
 """In the address of one that only watches, and asks nothing."""
 IN_FRAME = "e => e && e.tagName === 'IFRAME' ? e.src : ''"
+CHUNK = "keystoneChunk"
+"""The name, in a page, of what hands a piece of a recording to us."""
+SIGNED_OUT = """() => [...document.querySelectorAll('input[type=password]')].some(e => e.getClientRects().length > 0
+  && getComputedStyle(e).visibility !== 'hidden')"""
+"""A sign-in form the person can see: pages carry hidden password fields too."""
+STALL_MS = 30_000
+"""How long a video may stand still before the recording is given up."""
+RECORD = """async ({seconds, mime, video, audio, stall}) => {
+  // The biggest video on the page that is on the screen: the main one. Its sound is not heard until we play it.
+  const [best] = [...document.querySelectorAll('video')].map(v => [v, v.getBoundingClientRect()])
+    .filter(([, r]) => r.width > 1 && r.height > 1).sort(([, a], [, b]) => b.width * b.height - a.width * a.height);
+  if (!best) return {error: 'no video'};
+  const v = best[0];
+  if (v.mediaKeys) return {error: 'protected'};
+  const STALL = stall;
+  let finish;
+  const reason = new Promise(done => finish = done);
+  // Captured from the element: where the site lets its picture out. Another site's video, with no CORS, throws here.
+  let stream;
+  try { stream = v.captureStream(); } catch (e) { return {error: 'origin'}; }
+  if (!window.MediaRecorder || !MediaRecorder.isTypeSupported(mime)) return {error: 'format'};
+  v.addEventListener('encrypted', () => finish('protected'));  // copy-protected: black pictures, nothing to keep
+  v.addEventListener('ended', () => finish('ended'));
+  v.addEventListener('error', () => finish('failed'));
+  // Reels loop, or a script starts them again: the recording is of one run, from its start, so it ends where it would
+  // begin again. Going on to another video (a feed) ends it as well.
+  v.loop = false;
+  if (v.seekable.length && v.currentTime > 0.5) v.currentTime = 0;
+  let from = '';  // the source it plays, once it has started: before that there is none to compare with
+  v.addEventListener('emptied', () => { if (from) finish('ended'); });  // a new source is loaded: the feed goes on
+  let last = v.currentTime, moved = Date.now();
+  const watch = setInterval(() => {
+    const now = v.currentTime;
+    if (from && v.currentSrc !== from) return finish('ended');
+    if (now < last - 0.5 || (last > 1 && now < 0.25)) return finish('ended');  // jumped back to the start
+    if (Number.isFinite(v.duration) && now >= v.duration - 0.25) return finish('ended');
+    if (now !== last) { last = now; moved = Date.now(); }
+    else if (Date.now() - moved > STALL) return finish('stalled');
+  }, 250);
+  window.__keystoneStop = finish;  // what the engine calls when the person presses Stop
+  v.muted = false;  // the person hears it too; a muted element's sound is still captured, so this is only for them
+  try { await v.play(); } catch (e) {
+    clearInterval(watch);
+    return {error: e.name === 'NotAllowedError' ? 'sound' : 'start'};
+  }
+  from = v.currentSrc;
+  const blob = data => new Promise((done, failed) => {
+    const reader = new FileReader();
+    reader.onload = () => done(reader.result.slice(reader.result.indexOf('base64,') + 7));  // the type has a comma too
+    reader.onerror = failed;
+    reader.readAsDataURL(data);
+  });
+  const rec = new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: video, audioBitsPerSecond: audio});
+  let pieces = Promise.resolve();
+  // Each piece goes to the engine as it comes, in order; a `false` from there ends the recording (too big).
+  rec.ondataavailable = e => {
+    if (!e.data.size) return;
+    pieces = pieces.then(async () => {
+      if (!(await window.keystoneChunk(await blob(e.data)))) finish('size');
+    });
+  };
+  rec.onerror = () => finish('failed');
+  const stopped = new Promise(done => rec.onstop = done);
+  rec.start(1000);
+  const timer = setTimeout(() => finish('time'), seconds * 1000);
+  const why = await reason;
+  clearTimeout(timer);
+  clearInterval(watch);
+  window.__keystoneStop = null;
+  if (rec.state !== 'inactive') rec.stop();
+  await stopped;
+  await pieces;
+  v.pause();
+  return {why, seconds: v.currentTime, protected: !!v.mediaKeys};
+}"""
+VIDEO_BOX = """() => { const v = [...document.querySelectorAll('video')].map(v => [v, v.getBoundingClientRect()])
+  .filter(([, r]) => r.width > 1 && r.height > 1).sort(([, a], [, b]) => b.width * b.height - a.width * a.height)[0];
+  if (!v) return null; const r = v[1]; return [r.x + r.width / 2, r.y + r.height / 2]; }"""
 
 UNDER = """([x, y]) => {
   const left = screenX + (outerWidth - innerWidth) / 2, top = screenY + outerHeight - innerHeight;
@@ -61,6 +142,34 @@ UNDER = """([x, y]) => {
   return `${kind} “${name.trim().split(/\\s+/).join(' ').slice(0, 80)}”`;
 }"""
 """What of a page is at a place of the screen, by the name people see. What a field holds is not told."""
+
+
+SEED = "(items) => { for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value); }"
+"""Run on an origin's own page, once, when the sign-ins are put in."""
+EMPTY = "<!doctype html><meta charset=\"utf-8\">"
+
+
+async def carry(context: Any, state: dict[str, Any]) -> None:
+    """Put the kept sign-ins into a new browser context, once, before any page of it is open: the cookies, and the
+    localStorage of each origin, written from a page of that origin. That page is answered here, and nothing reaches
+    the network. Nothing is put in again afterwards: a sign-out then stays signed out."""
+    if state.get("cookies"):
+        await context.add_cookies(state["cookies"])
+    origins = [o for o in state.get("origins") or () if o.get("localStorage")]
+    if not origins:
+        return
+    await context.route("**/*", lambda route: route.fulfill(status=200, content_type="text/html", body=EMPTY))
+    try:
+        for origin in origins:
+            page = await context.new_page()
+            try:
+                await page.goto(origin["origin"] + "/", wait_until="domcontentloaded")
+                items = {item["name"]: item["value"] for item in origin["localStorage"]}
+                await page.evaluate(SEED, items)
+            finally:
+                await page.close()
+    finally:
+        await context.unroute_all(behavior="ignoreErrors")
 
 
 def given(path: str) -> dict[str, Any]:
@@ -112,6 +221,8 @@ class Browser:
         they give the machine back, is meant for the agent."""
         self.secrets: set[str] = set()
         """What the person typed for the page only. It is taken out of whatever is read afterwards."""
+        self.carried: dict[str, Any] | None = None
+        """The sign-ins the person kept (`storage_state`): put into the browser when it starts, then forgotten here."""
 
     def desk(self, who: str) -> Desk:
         return self.desks.setdefault(who, Desk(self, who))
@@ -133,12 +244,39 @@ class Browser:
                       "--hide-crash-restore-bubble",  # a stopped machine is no crash
                       f"--disable-features={','.join(OFF)}"])
             await context.add_init_script(ONLINE)
+            if self.carried:
+                await carry(context, self.carried)
+                self.carried = None
             context.set_default_timeout(STEP_MS)
             context.on("page", self._opened)
             context.on("close", self._closed)
             self.context = context
             for page in context.pages:
                 self._opened(page)
+
+    async def snapshot(self) -> dict[str, Any] | None:
+        """The sign-ins as the browser holds them now: cookies and the site storage of each origin."""
+        if self.context is None:
+            return self.carried
+        return dict(await self.context.storage_state())
+
+    async def wipe(self) -> bool:
+        """Close the browser and delete its profile, with what it kept. True: all of it is gone, as far as is seen."""
+        self.carried = None
+        if self.context is not None:
+            try:
+                await self.context.close()
+            except Exception:  # noqa: S110 - what is left is looked for below
+                pass
+        recording.wipe(HOME)
+        try:
+            shutil.rmtree(HOME / ".browser", ignore_errors=False)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
+        self.context = None
+        return not (HOME / ".browser").exists()
 
     async def page_for(self, desk: Desk) -> Any:
         """A new tab. The one in front stays there."""
@@ -262,6 +400,14 @@ class Browser:
             desk.page = None
 
 
+class Sink:
+    """The file a recording is written to, and how much of it is there."""
+
+    def __init__(self, path: Path) -> None:
+        self.file = path.open("wb")
+        self.bytes = 0
+
+
 class Desk:
     """The place of one chat in the browser: its tabs, of which `page` is the one it works on."""
 
@@ -271,6 +417,7 @@ class Desk:
         self.saved: list[str] = []
         self.lock = asyncio.Lock()
         self.used = 0.0
+        self._sink: Sink | None = None
 
     async def open(self) -> Any:
         self.used = time.monotonic()
@@ -442,3 +589,73 @@ class Desk:
         field = self.at(ref)
         await field.evaluate("e => { e.style.setProperty('-webkit-text-security', 'disc', 'important') }")
         await field.fill(value)
+
+    async def record(self, seconds: float) -> dict[str, Any]:
+        """Play the main video of the page and keep its picture and sound, as WebM, until it ends or `seconds` pass. The
+        pieces are written as they come, so that nothing of a long video waits in memory. Nothing is done to get round
+        copy protection, a captcha or a sign-in: each of them stops the recording with a reason."""
+        page = await self.open()
+        await self.settle()
+        if await self._captchas():
+            raise Refused(recording.REASONS["captcha"])
+        if await page.evaluate(SIGNED_OUT):
+            raise Refused(recording.REASONS["sign-in"])
+        if not getattr(page, "_recording", False):
+            await page.expose_function(CHUNK, self._piece)
+            page._recording = True
+        path = recording.new_file(HOME)
+        self._sink = Sink(path)
+        options = {"seconds": seconds, "mime": recording.MIME, "video": recording.VIDEO_BITS,
+                   "audio": recording.AUDIO_BITS, "stall": STALL_MS}
+        try:
+            found = await page.evaluate(RECORD, options)
+            if found.get("error") == "sound":  # the browser wants a gesture first: our click on the picture is one
+                spot = await page.evaluate(VIDEO_BOX)
+                if spot is not None:
+                    await page.mouse.click(*spot)
+                    found = await page.evaluate(RECORD, options)
+            sink, self._sink = self._sink, None
+            sink.file.close()
+            why = found.get("why")
+            if found.get("error") or found.get("protected") or why == "protected":
+                path.unlink(missing_ok=True)
+                raise Refused(recording.REASONS[found.get("error") or "protected"])
+            if why in ("failed", "stalled"):
+                if sink.bytes == 0:  # nothing of it to give
+                    path.unlink(missing_ok=True)
+                    raise Refused(recording.REASONS[why])
+                why = "broken"  # what was recorded is given, and says that it stopped short
+            return {"name": path.name, "bytes": sink.bytes, "seconds": round(found["seconds"], 1), "stopped": why}
+        except Refused:
+            raise
+        except Exception as exc:
+            path.unlink(missing_ok=True)
+            raise Refused(f"{recording.REASONS['start']}: {str(exc).splitlines()[0][:200]}") from None
+        finally:
+            if self._sink is not None:
+                self._sink.file.close()
+                self._sink = None
+
+    async def stop_recording(self) -> dict[str, Any]:
+        """Ends a recording that is going on here, as the person asks: what is there is kept. Not waiting for the desk:
+        the recording holds it."""
+        if self.page is None:
+            return {"running": False}
+        try:
+            running = await self.page.evaluate("() => { const stop = window.__keystoneStop; if (!stop) return false;"
+                                               " stop('asked'); return true; }")
+        except Exception:  # a page that went away has nothing to stop
+            running = False
+        return {"running": bool(running)}
+
+    async def _piece(self, data: str) -> bool:
+        """A piece of the recording from the page; False: it is too big, and it ends there."""
+        sink = self._sink
+        if sink is None:
+            return False
+        piece = base64.b64decode(data)
+        if sink.bytes + len(piece) > recording.MOST_BYTES:
+            return False
+        sink.file.write(piece)
+        sink.bytes += len(piece)
+        return True

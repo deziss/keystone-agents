@@ -727,7 +727,7 @@ How agents learn from their mistakes: `keystone improve`.
 | `docker` | settings |  | how the container is run |
 | `docker.binary` | text | `docker` | `docker`, or `podman` |
 | `docker.runtime` | text |  | `runsc` (gVisor) puts a second kernel between the code and the host: use it when people outside your team can reach the agent |
-| `docker.image` | text | `keystone-computer:2` | made by `keystone computer build`, or your own made from it |
+| `docker.image` | text | `keystone-computer:3` | made by `keystone computer build`, or your own made from it |
 | `docker.cpus` | number | `2` | processor cores |
 | `docker.memory_mb` | whole number | `4096` | memory; a browser needs one or two thousand |
 | `docker.processes` | whole number | `1024` | processes and threads |
@@ -756,6 +756,7 @@ How agents learn from their mistakes: `keystone improve`.
 | `captchas` | `person` · `ask` · `agent` | `person` | what asks for a human on a page: `person` does it, with the computer handed over; `ask`: the agent may try once the person says so; `agent`: it tries by itself, and hands over when it doesn't get through. Some sites forbid that and close accounts for it |
 | `own_choices` | true · false | `false` | each person sets for their own agents who deals with captchas, on which more sites they may type and click without asking, and which sites they leave alone. It needs `preferences:`; `captchas` here is then what counts until they choose |
 | `signs_in` | `form` · `person` · `never` | `form` | how a person gives a password or a code: `form`: they type it into your app, and it goes past the agent into the page; `person`: they take the computer in hand and type it into the page itself; `never`: what needs a sign-in is left alone, and nobody is asked for one |
+| `keep_sign_ins` | true · false | `false` | `ready` only, each person on their own: the sign-ins they keep (cookies and site storage) are sealed with the keys under `connectors: keys:` and kept on this server, outside the containers, and put into the next place they get, so that they stay signed in. Off unless set; strangers never keep any |
 | `pages` | whole number | `40` | addresses one question may open |
 | `page_chars` | whole number | `16000` | of a page, what an agent sees at once |
 | `command_s` | whole number | `300` | the longest a command of the terminal may take |
