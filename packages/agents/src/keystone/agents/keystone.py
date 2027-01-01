@@ -163,6 +163,9 @@ class Keystone(Asking, Editing):
         self.own_features: dict[str, Callable[[Principal], str | None]] = {}
         """Features of the project itself, which stand in `GET /capabilities` beside ours: why each is off for a person,
         or None when it is on."""
+        self.uses: set[str] = set()
+        """Features of ours that the project's own code makes use of, where no agent does: `computer`, when its routes
+        put a person's browser to work. They stand as used in `GET /capabilities`; switches and roles still count."""
         self.rules = ApprovalRules(approvals, self.open)
         self.builder.rules = bool(self.rules)
         self.builder.extra_middleware += [self._hears_rules] if self.rules.config.from_chat else []
