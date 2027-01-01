@@ -54,7 +54,9 @@ UNSEEN = "size=invisible"
 IN_FRAME = "e => e && e.tagName === 'IFRAME' ? e.src : ''"
 CHUNK = "keystoneChunk"
 """The name, in a page, of what hands a piece of a recording to us."""
-SIGN_IN = "input[type=password]"
+SIGNED_OUT = """() => [...document.querySelectorAll('input[type=password]')].some(e => e.getClientRects().length > 0
+  && getComputedStyle(e).visibility !== 'hidden')"""
+"""A sign-in form the person can see: pages carry hidden password fields too."""
 RECORD = """async ({seconds, mime, video, audio}) => {
   // The biggest video on the page that is on the screen: the main one. Its sound is not heard until we play it.
   const [best] = [...document.querySelectorAll('video')].map(v => [v, v.getBoundingClientRect()])
@@ -564,7 +566,7 @@ class Desk:
         await self.settle()
         if await self._captchas():
             raise Refused(recording.REASONS["captcha"])
-        if await page.evaluate(f"!!document.querySelector({json.dumps(SIGN_IN)})"):
+        if await page.evaluate(SIGNED_OUT):
             raise Refused(recording.REASONS["sign-in"])
         if not getattr(page, "_recording", False):
             await page.expose_function(CHUNK, self._piece)

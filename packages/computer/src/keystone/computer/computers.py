@@ -35,9 +35,9 @@ READ_S = 3.0
 WATCH_S = 1_800
 """The longest a video is recorded: half an hour."""
 WATCH_MARGIN_S = 120
+"""What a recording may take beyond its length, to load the page and to write the file."""
 KEEP_EVERY_S = 180.0
 """How often the sign-ins of a running computer are kept, besides when it is given back."""
-"""What a recording may take beyond its length, to load the page and to write the file."""
 """How long a terminal that can't be used says so."""
 LEFT_ALONE_S = 60.0
 """A computer used or watched so lately is taken from nobody for somebody else."""
@@ -172,6 +172,7 @@ class Computer:
             found = await self.machine.ask(what, **fields)
         finally:
             self.asking -= 1
+            self.used = time.monotonic()  # idle counts from the end of a request, not from its start
         if self.net is not None and found.get("url"):
             found["reached"] = self.net.reached(found["url"])
         self.shown = self.shown or what == "show" or str(found.get("url") or "").startswith(("http://", "https://"))
@@ -486,12 +487,18 @@ class Computers:
                         and time.monotonic() - c.kept >= KEEP_EVERY_S]:
                 with contextlib.suppress(Exception):
                     await self._keep(one)
-            late = time.monotonic() - self.config.idle_minutes * 60
-            for one in [c for c in self._all.values() if c.running and c.used < late]:
-                try:
-                    await self.stop(one)
-                except Exception:
-                    log.exception("a computer could not be stopped")
+            await self.stop_idle()
+
+    async def stop_idle(self) -> None:
+        """Stop those unused for `idle_minutes`. One with requests going on, or that the person has in hand, is not
+        idle: it is in use, or theirs."""
+        late = time.monotonic() - self.config.idle_minutes * 60
+        for one in [c for c in self._all.values()
+                    if c.running and c.used < late and not c.asking and c.hand == "agent"]:
+            try:
+                await self.stop(one)
+            except Exception:
+                log.exception("a computer could not be stopped")
 
     async def watch(self, person: Principal, thread: str | None, url: str, length: float) -> Recording:
         """Record the main video of a page on the person's computer, for `length` seconds at most (`WATCH_S`). The sites

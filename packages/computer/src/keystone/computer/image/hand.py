@@ -38,9 +38,9 @@ TERMINAL = b"TERMINAL * HTTP/1.1\r\n\r\n"
 ON_A_PAGE = {"look", "open", "act", "secret", "where", "watch"}
 """What a chat does on its own page (`who`), while others do so on theirs."""
 ON_ALL = {"screen", "point", "where", "handed", "show", "leave", "signins_put", "signins_get", "signins_wipe"}
+"""What the whole machine is needed for: it waits until nobody is on a page."""
 ON_FILES = {"read", "drop"}
 """What is read from, or deleted of, the recordings: nothing of a page, so a chat needn't wait for its page."""
-"""What the whole machine is needed for: it waits until nobody is on a page."""
 A_CAPTCHA = "a captcha asks for a human there, and it was left alone"
 
 
