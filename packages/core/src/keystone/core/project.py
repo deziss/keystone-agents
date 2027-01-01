@@ -32,6 +32,7 @@ SECTIONS: dict[str, Any] = {
     "evals": "keystone.evals.config:EvalsConfig",
     "files": "keystone.documents.config:FilesConfig",
     "folder": "keystone.folder.config:FolderConfig",
+    "media": "keystone.media.config:MediaConfig",
     "improve": "keystone.improve.config:ImproveConfig",
     "binders": "keystone.binders.config:BindersConfig",
     "brief": "keystone.brief.config:BriefConfig",

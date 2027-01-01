@@ -23,6 +23,7 @@ from keystone.artifacts import ARTIFACT_TOOLS, make_artifact_tool
 from keystone.artifacts.tool import NAME as MAKE_ARTIFACT
 from keystone.context import read_back_tool, recall_tool
 from keystone.core.specs import AgentSpec, OrchestratorSpec
+from keystone.media.kinds import MEDIA_TOOLS
 from keystone.rag import KNOWLEDGE_TOOLS, read_document_tool, readable, search_docs_tool
 from keystone.rag.reading import NAME as READ_DOCUMENT
 from keystone.rag.tool import NAME as SEARCH_DOCS
@@ -58,6 +59,7 @@ SWITCHED: dict[str, frozenset[str]] = {
     "requests": REQUEST_TOOLS, "standing": STANDING_TOOLS | {WATCH_MAIL}, "channels": CHANNEL_TOOLS,
     "todos": TODO_TOOLS, "folder": FOLDER_TOOLS, "notes": NOTE_TOOLS, "brief": BRIEF_TOOLS,
     "own_agents": OWN_AGENT_TOOLS,
+    "media": MEDIA_TOOLS,
     "skills": SKILL_TOOLS, "mail": MAIL_TOOLS, "calendar": CALENDAR_TOOLS,
     "calculate": frozenset({"calculate"})}
 """Each feature's tools, which its switch takes away. An agent may name every one of them; those of a feature the

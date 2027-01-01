@@ -61,6 +61,7 @@ for _kind in (
     ResultKind("mail", "mail", outside=True),  # mails found or read in the person's mailbox
     ResultKind("event", "cal", outside=True),  # what is in the person's calendar
     ResultKind("artifact", "art", action=True),  # an artifact made (make_artifact)
+    ResultKind("media_job", "mj", action=True),  # a request sent for media, and what became of it (make_media)
     ResultKind("request", "req", action=True),  # a request drafted for the person to send (draft_request)
     ResultKind("standing", "sta", action=True),  # a standing agent proposed to the person (propose_standing_agent)
     ResultKind("draft", "dr", action=True),  # a mail or an event drafted for the person to send

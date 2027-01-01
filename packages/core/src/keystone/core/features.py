@@ -50,6 +50,7 @@ class Features(Strict):
     judges: bool = Field(default=True, description="models that grade a share of the answers")
     chat_apps: bool = Field(default=True, description="talking to the agents from a chat app")
     folder: bool = Field(default=True, description="a folder of files that all agents of a person share")
+    media: bool = Field(default=True, description="pictures, video, voice, music and sound, made by providers")
     web: bool = Field(default=True, description="web search and pages")
     files: bool = Field(default=True, description="attached files")
     ask_user: bool = Field(default=True, description="asking the person")
