@@ -111,3 +111,14 @@ async def test_a_letter_is_named_as_a_reader_knows_it() -> None:
         captured(ctx, one, {"stall": "Churro"}, message)
         named.append(ctx.results.get("x1").value["from"])
     assert named == ["Read letter: Churro", "Letter: Churro"]
+
+
+@pytest.mark.parametrize("passage", ["Opening a card is free.", {"text": "Opening a card is free.", "page": None}])
+def test_a_passage_is_cited_the_same_way_in_a_web_page_and_in_a_pdf(passage: Any) -> None:
+    ctx = RunContext()
+    held = hold(ctx, {"url": "https://library.example/fees", "passages": ["Fees", passage]}, kind="web",
+                source="fetch_page", outside=True)
+    shown = render(f"A card is free ({{{held.id}.passages[1].text}}).", ctx.results)
+    assert shown.text == "A card is free (https://library.example/fees)."
+    assert not shown.unresolved
+    assert render(f"A card is free ({{{held.id}.passages[9].text}}).", ctx.results).unresolved
