@@ -129,15 +129,18 @@ class Artifacts:
         return await asyncio.to_thread(self.keep, ctx, Made(title, named, dict(record or {})), kind, sources=sources)
 
     def keep(self, ctx: RunContext, made: Made, kind: str, *, spec: ArtifactSpec | None = None,
-             call: str | None = None, sources: Sequence[str] = (), revises: Result | None = None) -> Result:
-        """Keep the files for the person, and hold what they are for the run."""
+             call: str | None = None, sources: Sequence[str] = (), revises: Result | None = None,
+             in_chat: bool | None = None, source: str = "make_artifact") -> Result:
+        """Keep the files for the person, and hold what they are for the run. `in_chat`: whether it stands among the
+        words of the answer, where its kind doesn't say so."""
         if not ctx.thread_id:
             raise ArtifactError("files are kept for a chat, and this run has none")
+        if in_chat is None:
+            in_chat = (known := self.kinds.get(kind)) is not None and known.in_chat
         about = self.store.add(ctx.thread_id, kind, made, spec.model_dump_json() if spec else "null",
-                               revises=str(revises.args.get("artifact")) if revises else None,
-                               in_chat=(known := self.kinds.get(kind)) is not None and known.in_chat)
+                               revises=str(revises.args.get("artifact")) if revises else None, in_chat=in_chat)
         result = hold(ctx, {"title": made.title, "kind": kind, "files": [f.name for f in made.files], **made.record},
-                      kind="artifact", source="make_artifact", caveats=made.notes, derived_from=sources,
+                      kind="artifact", source=source, caveats=made.notes, derived_from=sources,
                       units=_counts(made.record),
                       args={"artifact": about.id, "run": ctx.run_id, "sources": list(sources),
                             **({"call": call} if call else {}), **({"revises": revises.id} if revises else {})})

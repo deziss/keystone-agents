@@ -20,6 +20,7 @@ from keystone.core.errors import KeystoneError, Location, Problem
 from keystone.core.holding import Shown, hold, refused
 from keystone.core.project import settings_of
 from keystone.core.question import NO_SAID, agreed, without_yes
+from keystone.core.results import Result
 from keystone.core.run import RunContext
 from keystone.core.words import phrase
 from keystone.media.config import KindSettings, MediaConfig, ProviderSettings
@@ -101,6 +102,8 @@ class Media:
                 return await self._resumed(ctx, key, prior)
             if ctx.incognito:
                 raise MediaError("this chat is incognito: what is made is kept, so nothing is made here")
+            if not ctx.thread_id:
+                raise MediaError("files are kept for a chat, and this run has none")
             if ctx.alone:
                 raise MediaError("nobody is there to say yes, and nothing is sent anywhere without one",
                                  fix="make it when the person is there")
@@ -128,9 +131,7 @@ class Media:
         if not request.prompt.strip() or len(request.prompt) > WORDS:
             raise MediaError(f"the prompt may have 1 to {WORDS:,} characters")
         _only_taken(request)
-        revises = _artifact_id(ctx, request.revises) if request.revises else None
-        if revises is not None:
-            self.keystone.artifacts.store.find(_thread(ctx), revises)
+        revises = _in_chat(ctx, request.revises).id if request.revises else None
         settings = self.config.kinds[request.kind]
         provider = self.config.providers[settings.provider]
         service = self.services[settings.provider]
@@ -163,9 +164,8 @@ class Media:
 
     async def _picture_of(self, ctx: RunContext, ref: str) -> str:
         """A picture made in this chat, as a data address: the one thing that is sent from the chat."""
-        thread = _thread(ctx)
-        store = self.keystone.artifacts.store
-        art_id = _artifact_id(ctx, ref)
+        thread, store = str(ctx.thread_id), self.keystone.artifacts.store
+        art_id = str(_in_chat(ctx, ref).args["artifact"])
         made = store.find(thread, art_id)
         if made.kind != "picture" or not made.files:
             raise MediaError(f"{ref} is not a picture made in this chat")
@@ -372,12 +372,11 @@ def _made(media: Media, ctx: RunContext, key: str, plan: Plan, estimate: str | N
         record["seconds"] = plan.shown["length"]
     made = Made(title=plan.title, files=[File(name=f"{stem}.{ext}", data=data)], record=record,
                 notes=[] if estimate else ["what it cost is not known"])
-    thread = _thread(ctx)
-    art = media.keystone.artifacts.store.add(thread, plan.kind, made, revises=plan.revises, in_chat=True)
-    ctx.emit("media.made", kind=plan.kind, artifact=art.id, service=plan.provider, model=plan.model,
+    held = media.keystone.artifacts.keep(
+        ctx, made, plan.kind, revises=_in_chat(ctx, plan.revises) if plan.revises else None,
+        in_chat=plan.kind == "picture", source=NAME)
+    ctx.emit("media.made", kind=plan.kind, artifact=held.args["artifact"], service=plan.provider, model=plan.model,
              job=job.request_id if job else None)
-    held = hold(ctx, {"kind": plan.kind, "title": plan.title, "artifact": art.id, "file": art.files[0].name},
-                kind="artifact", source="make_media")
     text = (f"Made a {plan.kind}, “{plan.title}” ({held.id}). It is in the chat, beside the answer. You have not seen "
             "or heard it: say what it was asked to show, not what it looks like.")
     _record_made(ctx, key, plan, text)
@@ -390,13 +389,9 @@ def _record_made(ctx: RunContext, key: str, plan: Plan, said: str) -> None:
     hold(ctx, value, kind=JOB, source="make_media")
 
 
-def _thread(ctx: RunContext) -> str:
-    return str(ctx.thread_id or ctx.run_id)
-
-
-def _artifact_id(ctx: RunContext, ref: str) -> str:
-    """The id of something made in this chat, named by its id or by the held result it is."""
+def _in_chat(ctx: RunContext, ref: str) -> Result:
+    """Something made in this chat, by the held result it is or by its own id."""
     for result in ctx.results.all("artifact"):
-        if result.id == ref:
-            return str(result.value["artifact"])
-    return ref
+        if ref in (result.id, result.args.get("artifact")):
+            return result
+    raise MediaError(f"{ref} was not made in this chat")
