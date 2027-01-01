@@ -104,6 +104,7 @@ from keystone.core.depth import DepthError, depth_named
 from keystone.core.errors import require_extra
 from keystone.core.plugins import import_object
 from keystone.core.principal import thread_key
+from keystone.media import Media
 from keystone.server.activity import activity_routes
 from keystone.server.assistant import assistant_routes
 from keystone.server.auth import AuthProvider, Person, auth_provider
@@ -188,6 +189,7 @@ def _workspace_routes(app: FastAPI, keystone: Keystone, chats: Chats, reach: Rea
     preference_routes(app, keystone)
     todo_routes(app, keystone, chats)
     folder_routes(app, keystone)
+    keystone.service("media", Media)  # made before the agents are built, so that `make_media` is given where it works
     feedback_routes(app, keystone)
     run_history_routes(app, keystone)
     connector_routes(app, keystone)
