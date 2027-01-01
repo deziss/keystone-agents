@@ -160,7 +160,7 @@ Write one thing per criterion, as something one can see in the answer. The agent
 1. The code checks run first (figures, references and so on).
 2. A grader reads the question, the answer and the results the answer cites, once for each criterion. It doesn't see how the agent got there.
 3. What isn't met goes back to the agent with the reason, at most `most` times.
-4. After that the answer goes out with what is still open written under it (`reply.doubts`).
+4. After that the answer goes out with what is still open written under it (`reply.doubts`): each doubt in one line, with up to three of the sentences it is about.
 
 If a criterion can't be decided, or the grader fails, the answer isn't sent back. It goes out with a note that this was not checked. The same holds when an answer has to go out at once, for example at a limit.
 

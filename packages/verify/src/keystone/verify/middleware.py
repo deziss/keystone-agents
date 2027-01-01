@@ -108,10 +108,10 @@ def final_record(kind: str, obj: BaseModel, ctx: RunContext, issues: Sequence[Is
     rendered = render_object(obj, ctx.results, ctx.display, unsure, pack.labels if pack else None)
     outside = [ref for ref, text in rendered.figures.items()
                if " " in text and (found := find_result(ref, ctx.results)) is not None and found[0].outside]
-    text, lost = safe_text(rendered.text, given)
+    text, lost = safe_text(rendered.text, given, answer=True)
     if lost:
         ctx.emit("answer.addresses_removed", count=len(lost))
-    data = safe_data(rendered.data, given)
+    data = safe_data(rendered.data, given, answer=True)
     if ctx.frame.depth == 0 and (artifacts := ctx.service("artifacts")) is not None:
         data["artifacts"] = artifacts.handed_over(ctx, getattr(obj, "artifacts", ()))
     for kind_made, listed in (("request", "requests"), ("standing", "standing"), ("draft", "drafts")):
@@ -285,7 +285,8 @@ class SubmitMiddleware(AgentMiddleware[SubmitState, Any, Any]):
                          {name: mode for name, mode in self.checks.items() if name in ALONE})
         if verdict.refused or verdict.logged:
             return None
-        shown, lost = safe_text(render(str(getattr(verdict.obj, "summary", "")), ctx.results, ctx.display).text, given)
+        said = render(str(getattr(verdict.obj, "summary", "")), ctx.results, ctx.display).text
+        shown, lost = safe_text(said, given, answer=True)
         return None if lost else shown
 
     def _heard(self, ctx: RunContext) -> list[str]:

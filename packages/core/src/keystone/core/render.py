@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
+from keystone.core.code import code_in, within
 from keystone.core.display import DEFAULT_DISPLAY, Display, figure
 from keystone.core.references import BRACED, Resolved, resolve, source_address
 from keystone.core.results import Results
@@ -23,11 +25,19 @@ class Rendered:
     figures: dict[str, str] = field(default_factory=dict)
 
 
+def _references(template: str, results: Results) -> Iterator[re.Match[str]]:
+    """Whatever stands in braces, without the braces of code that name nothing held."""
+    code = code_in(template)
+    return (m for m in BRACED.finditer(template)
+            if not within(m.start(), code) or resolve(m.group(1), results) is not None)
+
+
 def render(template: str, results: Results, display: Display = DEFAULT_DISPLAY,
            significant: int | None = None, *, nested: bool = False) -> Rendered:
     """Replace every reference with its rendered value. One that names nothing stays visible, and one that names a list
-    or a row says which; both are in `unresolved`, so nothing is dropped silently. A held text may hold references too;
-    `nested`: it is such a text, and what it names goes no deeper."""
+    or a row says which; both are in `unresolved`, so nothing is dropped silently. Braces in code that name nothing are
+    the code's own, and stay as they are. A held text may hold references too; `nested`: it is such a text, and what it
+    names goes no deeper."""
     out = Rendered(text="")
     paged: set[str] = set()
     sources: set[str] = set()
@@ -62,7 +72,7 @@ def render(template: str, results: Results, display: Display = DEFAULT_DISPLAY,
 
     template = _ASIDE.sub(lambda aside: _without_proof(aside, results, out.used), template)
     wording, at = Wording(display), 0
-    for match in BRACED.finditer(template):
+    for match in _references(template, results):
         ref, out.text, at = match.group(1), out.text + template[at:match.start()], match.end()
         shown = one(ref, target=out.text.endswith("]("))
         if ref in out.figures:

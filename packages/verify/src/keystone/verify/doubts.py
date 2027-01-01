@@ -5,6 +5,7 @@ the model and into `flags`. Under the answer stands what it means for a reader, 
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from pydantic import BaseModel
@@ -38,21 +39,34 @@ MEANS = {
 NAMED_BY = ("says", "label", "title")
 """Which field of an entry says in words what the entry is."""
 LONGEST_QUOTE = 200
+MOST_QUOTES = 3
+"""How many places are named for one doubt; the others are as good as these."""
+MORE = phrase("and {} more")
 
 
 def doubts(issues: Sequence[Issue], obj: BaseModel, results: Results, display: Display) -> list[str]:
     """Each doubt once, with every place it is about."""
     found: dict[str, list[str]] = {}
     for issue in issues:
-        if issue.style:
+        if issue.style or issue.in_code:
             continue
         means = MEANS.get(issue.check)
         quotes = found.setdefault(display.say(means) if means else _shown(issue.message, results, display), [])
-        said = _shown(_words_at(obj, issue.path), results, display) if means else ""
+        said = _plain(_shown(issue.near or _words_at(obj, issue.path), results, display)) if means else ""
         if said and said not in quotes:
             quotes.append(said)
-    return [means + (f": {', '.join(f'“{_short(q)}”' for q in quotes)}" if quotes else "")
-            for means, quotes in found.items()]
+    return [means + (f": {_listed(quotes, display)}" if quotes else "") for means, quotes in found.items()]
+
+
+def _listed(quotes: list[str], display: Display) -> str:
+    more = [display.say(MORE, len(quotes) - MOST_QUOTES)] if len(quotes) > MOST_QUOTES else []
+    return ", ".join([*(f"“{_short(q)}”" for q in quotes[:MOST_QUOTES]), *more])
+
+
+def _plain(text: str) -> str:
+    """Words of an answer as they stand in a line: without its breaks and the marks of its headings and lists."""
+    lines = (re.sub(r"^[ \t>]*(?:#{1,6}|[-*+]|\d+[.)])[ \t]+", "", line) for line in text.splitlines())
+    return " ".join(re.sub(r"[*`|]+", " ", " ".join(lines)).split())
 
 
 def _shown(text: str, results: Results, display: Display) -> str:

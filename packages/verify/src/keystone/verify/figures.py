@@ -14,6 +14,7 @@ from collections.abc import Collection, Iterable, Iterator
 from itertools import pairwise
 from typing import Any
 
+from keystone.core.code import code_in, within
 from keystone.core.display import Display, figure
 from keystone.core.references import BRACED, OPENED, Token, bare, find_result, resolve, strings
 from keystone.core.results import Results
@@ -140,12 +141,13 @@ def beside_reference(typed: TypedFigure, equal: list[HeldFigure], text: str) -> 
 def without_braces(text: str, held: Held) -> tuple[str, list[str]]:
     """`text` with braces taken off what is a value and no reference ("{71.5%}", "{North store}"): it is then judged
     as what it is, typed text, so it is linked where one figure is certain and refused with the figures it may be
-    where not. A word in braces that no result says stays: it is a reference missing its result."""
-    notes = []
+    where not. A word in braces that no result says stays: it is a reference missing its result. So do the braces of
+    code."""
+    notes, code = [], code_in(text)
 
     def one(match: re.Match[str]) -> str:
         said = match.group(1).strip()
-        if not (_VALUE.match(said) or said.casefold() in held.texts):
+        if within(match.start(), code) or not (_VALUE.match(said) or said.casefold() in held.texts):
             return match.group(0)
         notes.append(f"'{match.group(0)}' is a value, not a reference: its braces were taken off")
         return said

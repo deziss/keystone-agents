@@ -14,6 +14,7 @@ from langchain_core.tools import BaseTool
 from pydantic import Field
 
 from keystone.core.addresses import addresses_in
+from keystone.core.code import code_in, within
 from keystone.core.display import figure
 from keystone.core.errors import KeystoneError
 from keystone.core.holding import Shown, refused, view_of
@@ -199,9 +200,13 @@ def _figures_mode(ctx: RunContext) -> str:
 
 def _own_words(ctx: RunContext, text: str, ending: str) -> str:
     """A text without what held results fill in. In code other braces are code too, and a figure in them is typed."""
-    if ending in TEXT:
-        return BRACED.sub(" ", text)
-    return REFERENCE.sub(lambda m: m.group(0) if render(m.group(0), ctx.results, ctx.display).unresolved else " ", text)
+    def held(match: re.Match[str]) -> str:
+        return match.group(0) if render(match.group(0), ctx.results, ctx.display).unresolved else " "
+
+    if ending not in TEXT:
+        return REFERENCE.sub(held, text)
+    code = code_in(text)
+    return BRACED.sub(lambda m: held(m) if within(m.start(), code) else " ", text)
 
 
 def _typed(ctx: RunContext, messages: list[Any], text: str) -> list[float]:
