@@ -168,3 +168,14 @@ def _tokens(tokens: list[Token]) -> Iterator[Token]:
     for token in tokens:
         yield token
         yield from _tokens(token.children or [])
+
+
+@pytest.mark.parametrize(
+    "text", ["**Demo data:** ten made-up users", "_Our data:_ see below", "**JavaScript:** one file"])
+def test_a_label_in_bold_is_no_address(text: str) -> None:
+    assert shown(text) == text
+
+
+@pytest.mark.parametrize("text", ["data:text/html,hello", "javascript:alert(1)"])
+def test_an_address_that_runs_is_still_taken_out(text: str) -> None:
+    assert text not in shown(f"Open {text} now")

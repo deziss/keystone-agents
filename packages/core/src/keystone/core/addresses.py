@@ -34,7 +34,7 @@ _IMAGE = re.compile(r"!(?=\[)")
 _TAG = re.compile(r"</?[a-z][a-z0-9-]*(?:\s[^<>]*|/)?>", re.IGNORECASE)
 _LOADS = re.compile(r"\b(?:src\w*|href|data|poster|action|formaction|background|style|on\w+)\s*=|^</?\s*(?:script|"
                     r"style|iframe|object|embed|link|meta|base|form|svg|math)\b", re.IGNORECASE)
-_BARE = re.compile(r"(?:\b(?:https?|ftp|wss?|file)\s?:[/\\]{1,}|\b(?:javascript|data|vbscript):(?=\S)|\bwww\.)"
+_BARE = re.compile(r"(?:\b(?:https?|ftp|wss?|file)\s?:[/\\]{1,}|\b(?:javascript|data|vbscript):(?![\s*_~)])|\bwww\.)"
                    r"[^\s<>\"'`|]+", re.IGNORECASE)
 _FETCHED = re.compile(r"(?:\b(?:https?|ftp|wss?|file)\s?:[/\\]{1,}|\bwww\.)[^\s<>\"'`|]+", re.IGNORECASE)
 """An address in code, where `data:` and `javascript:` are words like any other."""
