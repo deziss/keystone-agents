@@ -37,7 +37,7 @@ TERMINAL = b"TERMINAL * HTTP/1.1\r\n\r\n"
 """What asks keystone for a terminal where commands run. No page can have a browser say this: it always names a site."""
 ON_A_PAGE = {"look", "open", "act", "secret", "where", "watch"}
 """What a chat does on its own page (`who`), while others do so on theirs."""
-ON_ALL = {"screen", "point", "where", "handed", "show", "leave"}
+ON_ALL = {"screen", "point", "where", "handed", "show", "leave", "signins_put", "signins_get", "signins_wipe"}
 ON_FILES = {"read", "drop"}
 """What is read from, or deleted of, the recordings: nothing of a page, so a chat needn't wait for its page."""
 """What the whole machine is needed for: it waits until nobody is on a page."""
@@ -114,6 +114,19 @@ class Hand:
     async def do_drop(self, name: str) -> dict[str, Any]:
         recording.drop(browser_home(), name)
         return {}
+
+    async def do_signins_put(self, _: Desk, state: dict[str, Any]) -> dict[str, Any]:
+        """The person's kept sign-ins, before the browser starts: they are put into it then."""
+        if self.browser.context is not None:
+            raise Refused("the browser is running already: the sign-ins are put in before it starts")
+        self.browser.carried = state
+        return {}
+
+    async def do_signins_get(self, _: Desk) -> dict[str, Any]:
+        return {"state": await self.browser.snapshot()}
+
+    async def do_signins_wipe(self, _: Desk) -> dict[str, Any]:
+        return {"wiped": await self.browser.wipe()}
 
     async def do_look(self, desk: Desk, html: bool = False) -> dict[str, Any]:
         return await desk.seen(html=html)

@@ -22,9 +22,10 @@ from keystone.computer.config import ComputerConfig
 from keystone.computer.machine import ComputerError, ComputerRefusedError, DockerMachine, Machine
 from keystone.computer.net import Net, join, kept_word
 from keystone.computer.ready import ReadyMachine, places
+from keystone.computer.signins import Sealing, SignIns
 from keystone.computer.ssh import SshMachine
 from keystone.core.addresses import host_of, on_site
-from keystone.core.errors import KeystoneError
+from keystone.core.errors import ConfigError, KeystoneError
 from keystone.core.plugins import build_impl
 from keystone.core.principal import ANONYMOUS, Principal
 
@@ -34,6 +35,8 @@ READ_S = 3.0
 WATCH_S = 1_800
 """The longest a video is recorded: half an hour."""
 WATCH_MARGIN_S = 120
+KEEP_EVERY_S = 180.0
+"""How often the sign-ins of a running computer are kept, besides when it is given back."""
 """What a recording may take beyond its length, to load the page and to write the file."""
 """How long a terminal that can't be used says so."""
 LEFT_ALONE_S = 60.0
@@ -96,6 +99,10 @@ class Computer:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     recording: bool = False
     """A video of this computer is being recorded now: one at a time."""
+    keeps: bool = False
+    """Its person's sign-ins are kept (`keep_sign_ins`)."""
+    kept: float = 0.0
+    """When they were last kept."""
     running: bool = False
     asking: int = 0
     """How many requests are going on."""
@@ -290,6 +297,8 @@ class Computers:
     def __init__(self, config: ComputerConfig, root: Path, blocked: Sequence[str] = ()) -> None:
         """`blocked`: sites that are closed to agents, but not to the person."""
         self.config, self.root, self.blocked = config, root, list(blocked)
+        self.signins: SignIns | None = None
+        """What keeps the sign-ins (`keep_sign_ins`), once `use_sealer` has given it the keys."""
         self.make: Callable[[str, Path], Machine] = self._machine
         self.on_hand: list[Callable[[Computer, Hand], Awaitable[None]]] = []
         """What each computer calls before it changes hands."""
@@ -298,6 +307,11 @@ class Computers:
         self._all: dict[str, Computer] = {}
         self._watch: asyncio.Task[None] | None = None
         self._starting = asyncio.Lock()
+
+    def use_sealer(self, sealer: Sealing) -> None:
+        """Seal the kept sign-ins with these keys: the connectors' own, which the project names under `connectors:`."""
+        self.signins = SignIns(self.root / self.config.folder / "sign-ins", sealer,
+                               self.config.name or str(self.root.resolve()))
 
     def _machine(self, key: str, net: Path) -> Machine:
         if self.config.machine == "docker":
@@ -342,8 +356,13 @@ class Computers:
                 folder = (self.root / self.config.folder / key).resolve()
                 machine = self.make(key, folder)
                 net = Net(folder, self.config, self.blocked) if machine.through_us else None
-                found = self._all[key] = Computer(key, machine, net, person.hashed_id(),
-                                                       on_hand=self.on_hand)
+                if self.config.keep_sign_ins and self.signins is None:
+                    raise ConfigError("`keep_sign_ins` needs keys to seal the sign-ins with",
+                                      fix="name them under `connectors: keys:`, as `env:NAME`")
+                keeps = (self.signins is not None and self.config.per == "person"
+                         and person.user_id != ANONYMOUS.user_id)
+                found = self._all[key] = Computer(key, machine, net, person.hashed_id(), on_hand=self.on_hand,
+                                                  keeps=keeps)
                 if net is not None and self.config.desktop:
                     net.terminal = found.terminal
             await self._room(found)
@@ -357,6 +376,8 @@ class Computers:
                 await found.net.open(found.machine.net)  # which one it is shows only now
             if found.net is not None and found.machine.linked:
                 await found.net.link(found.machine.by_hand("link"))
+            if found.keeps and not found.running:
+                await self._put(found)
             found.running, found.used = True, time.monotonic()
         return found
 
@@ -376,8 +397,54 @@ class Computers:
         for one in free[:over]:
             await self.stop(one)
 
+    async def _put(self, found: Computer) -> None:
+        """The kept sign-ins of the person go into the new place, before its browser starts. If that fails, it ends."""
+        try:
+            kept = self.signins.load(found.owner) if self.signins is not None else None
+            if kept is not None and isinstance(found.machine, ReadyMachine):
+                await found.machine.ask("signins_put", state=kept)
+        except Exception:
+            await asyncio.to_thread(found.machine.stop)
+            raise
+
+    async def _keep(self, computer: Computer, *, wipe: bool = False) -> None:
+        """Keep what the person's browser holds now; with `wipe`, then take it out of the place. A place whose wiping is
+        not confirmed still ends when it is given back, and a new container comes with nothing in it."""
+        if not (computer.keeps and self.signins is not None and isinstance(computer.machine, ReadyMachine)):
+            return
+        computer.kept = time.monotonic()
+        try:
+            state = (await computer.machine.ask("signins_get"))["state"]
+            if state is not None:
+                self.signins.save(computer.owner, state)
+        except Exception:
+            log.exception("the sign-ins of a computer could not be kept; the last ones kept stay")
+        if wipe:
+            await self._wipe(computer)
+
+    async def _wipe(self, computer: Computer) -> bool:
+        try:
+            if (await computer.machine.ask("signins_wipe")).get("wiped"):
+                return True
+        except Exception:  # noqa: S110 - it is reported below; the place ends anyway
+            pass
+        log.error("a computer could not be wiped; it is given back empty, by ending its containers")
+        return False
+
+    async def forget_sign_ins(self, person: Principal) -> None:
+        """Delete the sign-ins kept for a person, and take out of their running computer what it holds."""
+        if self.signins is None:
+            return
+        self.signins.forget(person.hashed_id())
+        for one in list(self._all.values()):
+            if one.owner == person.hashed_id() and one.running and isinstance(one.machine, ReadyMachine):
+                async with one.lock:
+                    await self._wipe(one)
+
     async def stop(self, computer: Computer) -> None:
         async with computer.lock:
+            if computer.running:
+                await self._keep(computer, wipe=True)
             computer.running, computer.hand, computer.shown = False, "agent", False
             computer.desks.clear()
             if computer.net is not None:
@@ -415,6 +482,10 @@ class Computers:
     async def _keep_watch(self) -> None:
         while True:
             await asyncio.sleep(LOOK_EVERY_S)
+            for one in [c for c in self._all.values() if c.running and c.keeps and not c.asking
+                        and time.monotonic() - c.kept >= KEEP_EVERY_S]:
+                with contextlib.suppress(Exception):
+                    await self._keep(one)
             late = time.monotonic() - self.config.idle_minutes * 60
             for one in [c for c in self._all.values() if c.running and c.used < late]:
                 try:

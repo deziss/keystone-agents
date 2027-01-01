@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import re
+import shutil
 import time
 from mimetypes import guess_type
 from pathlib import Path
@@ -116,6 +117,27 @@ UNDER = """([x, y]) => {
 """What of a page is at a place of the screen, by the name people see. What a field holds is not told."""
 
 
+STORE = """(() => {
+  if (location.origin !== %(origin)s) return;
+  for (const [key, value] of Object.entries(%(items)s)) {
+    if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
+  }
+})();"""
+"""What a page of one origin finds in its storage when the person's sign-ins are put back: only its own, and only
+what it does not have already."""
+
+
+async def carry(context: Any, state: dict[str, Any]) -> None:
+    """Put the kept sign-ins into a new browser context: cookies, and the storage of each origin through a script that
+    runs only on that origin."""
+    if state.get("cookies"):
+        await context.add_cookies(state["cookies"])
+    for origin in state.get("origins") or ():
+        items = {item["name"]: item["value"] for item in origin.get("localStorage") or ()}
+        if items:
+            await context.add_init_script(STORE % {"origin": json.dumps(origin["origin"]), "items": json.dumps(items)})
+
+
 def given(path: str) -> dict[str, Any]:
     """A file for a page. The browser's account can read its own sign-ins too, so only what lies in the work folder is
     given: judged by the file that was opened, wherever a link led."""
@@ -165,6 +187,8 @@ class Browser:
         they give the machine back, is meant for the agent."""
         self.secrets: set[str] = set()
         """What the person typed for the page only. It is taken out of whatever is read afterwards."""
+        self.carried: dict[str, Any] | None = None
+        """The sign-ins the person kept (`storage_state`): put into the browser when it starts, then forgotten here."""
 
     def desk(self, who: str) -> Desk:
         return self.desks.setdefault(who, Desk(self, who))
@@ -186,12 +210,39 @@ class Browser:
                       "--hide-crash-restore-bubble",  # a stopped machine is no crash
                       f"--disable-features={','.join(OFF)}"])
             await context.add_init_script(ONLINE)
+            if self.carried:
+                await carry(context, self.carried)
+                self.carried = None
             context.set_default_timeout(STEP_MS)
             context.on("page", self._opened)
             context.on("close", self._closed)
             self.context = context
             for page in context.pages:
                 self._opened(page)
+
+    async def snapshot(self) -> dict[str, Any] | None:
+        """The sign-ins as the browser holds them now: cookies and the site storage of each origin."""
+        if self.context is None:
+            return self.carried
+        return dict(await self.context.storage_state())
+
+    async def wipe(self) -> bool:
+        """Close the browser and delete its profile, with what it kept. True: all of it is gone, as far as is seen."""
+        self.carried = None
+        if self.context is not None:
+            try:
+                await self.context.close()
+            except Exception:  # noqa: S110 - what is left is looked for below
+                pass
+        recording.wipe(HOME)
+        try:
+            shutil.rmtree(HOME / ".browser", ignore_errors=False)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
+        self.context = None
+        return not (HOME / ".browser").exists()
 
     async def page_for(self, desk: Desk) -> Any:
         """A new tab. The one in front stays there."""

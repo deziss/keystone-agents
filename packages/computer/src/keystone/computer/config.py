@@ -104,10 +104,16 @@ class ComputerConfig(Strict):
     page_chars: int = Field(default=16_000, ge=2_000, description="of a page, what an agent sees at once")
     command_s: int = Field(default=300, ge=5, description="the longest a command of the terminal may take")
     idle_minutes: float = Field(default=30, gt=0, description="unused for so long, it is stopped; its files stay")
+    keep_sign_ins: bool = Field(default=False, description=(
+        "`ready` only, each person on their own: the sign-ins they keep (cookies and site storage) are sealed with the "
+        "keys under `connectors: keys:` and kept on this server, outside the containers, and put into the next place "
+        "they get, so that they stay signed in. Off unless set; strangers never keep any"))
     most: int = Field(default=8, ge=1, description="computers running at once on this server")
 
     @model_validator(mode="after")
     def _ready_can_do_it(self) -> Self:
+        if self.keep_sign_ins and self.machine != "ready":
+            raise ValueError("`keep_sign_ins` is for `machine: ready`: the others keep no sign-ins apart")
         if self.machine == "ready" and self.terminal_sites:
             raise ValueError("commands on a computer that stands ready reach no network: `terminal_sites` is for "
                              "`machine: docker`")
