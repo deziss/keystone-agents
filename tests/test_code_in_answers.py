@@ -170,7 +170,8 @@ def _tokens(tokens: list[Token]) -> Iterator[Token]:
         yield from _tokens(token.children or [])
 
 
-@pytest.mark.parametrize("text", ["**Demo data:** ten made-up users", "_Our data:_ see below", "**JavaScript:** one file"])
+@pytest.mark.parametrize(
+    "text", ["**Demo data:** ten made-up users", "_Our data:_ see below", "**JavaScript:** one file"])
 def test_a_label_in_bold_is_no_address(text: str) -> None:
     assert shown(text) == text
 
