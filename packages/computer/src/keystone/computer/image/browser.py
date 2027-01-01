@@ -119,25 +119,32 @@ UNDER = """([x, y]) => {
 """What of a page is at a place of the screen, by the name people see. What a field holds is not told."""
 
 
-STORE = """(() => {
-  if (location.origin !== %(origin)s) return;
-  for (const [key, value] of Object.entries(%(items)s)) {
-    if (localStorage.getItem(key) === null) localStorage.setItem(key, value);
-  }
-})();"""
-"""What a page of one origin finds in its storage when the person's sign-ins are put back: only its own, and only
-what it does not have already."""
+SEED = "(items) => { for (const [key, value] of Object.entries(items)) localStorage.setItem(key, value); }"
+"""Run on an origin's own page, once, when the sign-ins are put in."""
+EMPTY = "<!doctype html><meta charset=\"utf-8\">"
 
 
 async def carry(context: Any, state: dict[str, Any]) -> None:
-    """Put the kept sign-ins into a new browser context: cookies, and the storage of each origin through a script that
-    runs only on that origin."""
+    """Put the kept sign-ins into a new browser context, once, before any page of it is open: the cookies, and the
+    localStorage of each origin, written from a page of that origin. That page is answered here, and nothing reaches
+    the network. Nothing is put in again afterwards: a sign-out then stays signed out."""
     if state.get("cookies"):
         await context.add_cookies(state["cookies"])
-    for origin in state.get("origins") or ():
-        items = {item["name"]: item["value"] for item in origin.get("localStorage") or ()}
-        if items:
-            await context.add_init_script(STORE % {"origin": json.dumps(origin["origin"]), "items": json.dumps(items)})
+    origins = [o for o in state.get("origins") or () if o.get("localStorage")]
+    if not origins:
+        return
+    await context.route("**/*", lambda route: route.fulfill(status=200, content_type="text/html", body=EMPTY))
+    try:
+        for origin in origins:
+            page = await context.new_page()
+            try:
+                await page.goto(origin["origin"] + "/", wait_until="domcontentloaded")
+                items = {item["name"]: item["value"] for item in origin["localStorage"]}
+                await page.evaluate(SEED, items)
+            finally:
+                await page.close()
+    finally:
+        await context.unroute_all(behavior="ignoreErrors")
 
 
 def given(path: str) -> dict[str, Any]:
