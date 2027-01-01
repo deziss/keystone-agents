@@ -14,11 +14,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import httpx
+from pydantic import ValidationError
 
 from keystone.artifacts.kinds import File, Made
 from keystone.core.errors import KeystoneError, Location, Problem
 from keystone.core.holding import Shown, hold, refused
-from keystone.core.project import settings_of
+from keystone.core.project import Project, settings_of
 from keystone.core.question import NO_SAID, agreed, without_yes
 from keystone.core.results import Result
 from keystone.core.run import RunContext
@@ -92,7 +93,7 @@ class Media:
 
     def offered(self) -> list[str]:
         """The kinds that can be made: their provider has its key, or its address."""
-        return [kind for kind, s in self.config.kinds.items() if s.provider in self.services]
+        return offered_by(self.config)
 
     async def make(self, ctx: RunContext, key: str, request: Request) -> Shown:
         """The tool's answer. Nothing is sent before a yes; a request that was sent is never sent again."""
@@ -255,6 +256,21 @@ class Media:
         for address in (job.status_url, job.response_url, job.cancel_url):
             checked_address(address, ["queue.fal.run"])
         return await self._finish(ctx, key, plan, service, job, prior.value.get("price"))
+
+
+def offered_by(config: MediaConfig) -> list[str]:
+    return [kind for kind, s in config.kinds.items() if working(config.providers[s.provider])]
+
+
+def offered_in(project: Project | None, media: Media | None) -> list[str]:
+    """The kinds that can be made in a project: as its service says, or as its settings do where no server has made the
+    service, as in `keystone check`. Settings that can't be read are told of by whoever reads them all."""
+    if media is not None:
+        return media.offered()
+    try:
+        return offered_by(settings_of(MediaConfig, "media", project)[0])
+    except (KeystoneError, ValidationError):
+        return []
 
 
 def unoffered(agents: Mapping[str, Any], offered: bool) -> list[Problem]:
