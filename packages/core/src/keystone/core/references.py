@@ -138,6 +138,8 @@ def resolve(ref: str, results: Results) -> Resolved | None:
     walked: list[Token] = []
     i = 0
     while i < len(keys):
+        if isinstance(node, str) and keys[i:] == ["text"] and "passages" in walked:
+            break  # a web page's passage is its text, where that of a PDF holds it: `{w1.passages[2].text}` is both
         step = _step(node, keys, i)
         if step is None:
             return None
