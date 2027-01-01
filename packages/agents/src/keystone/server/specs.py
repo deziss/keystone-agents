@@ -68,6 +68,7 @@ def _summary(keystone: Keystone, name: str) -> dict[str, Any]:
     shown = spec or (edit.spec if edit else None)
     return {"name": name, "kind": shown.kind if shown else None, "description": shown.description if shown else "",
             "label": keystone.label(name) if spec is not None else name,
+            "labels": dict(shown.labels) if shown else {},
             "source": "database" if name not in book.files else "files" if in_use == FILES else "edited",
             "version": edit.version if edit else FILES, "in_use": in_use,
             "file_changed": spec is not None and book.file_changed(name),

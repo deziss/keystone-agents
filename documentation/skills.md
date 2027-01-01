@@ -20,6 +20,8 @@ only themselves.
 | `chars` | 6000 | how long one may be; a longer one is refused, never cut |
 | `shown` | 20 | how many an agent is told of with a question, those that fit it best; it can open the others by name |
 | `model` | the default model | who writes one down from a chat |
+| `shared_most` | 200 | skills the team may share |
+| `shared_chars` | 20000 | how long one of the team's may be; a longer one is refused, never cut |
 
 ## Three ways to make one
 
@@ -49,6 +51,34 @@ that fits and follows it. **Write `when` with care: the agent decides by it.**
 - Each person has their own. Nobody else's agents see them.
 - They hold for standing agents too, since those work for their person.
 - In an incognito chat they are followed, and none is kept.
+
+## The team's shared skills
+
+A builder keeps a skill for everybody: `POST /skills/shared` with a `name` (1 to 64 small letters, digits and dashes, as
+the Agent Skills rule says), `when` (one sentence) and `text` (the steps). An agent names it in its `skills:`, and gets
+it from its next question on, on every server that shares the database. Give `skills: {}` to the project to turn the
+section on.
+
+A name in `skills:` is looked for in this order: a skill of the pack, a folder with a SKILL.md, and last a team skill.
+When a person and the team have a skill of the same name, the person's own one wins for that person; the text of a team
+skill is not their own words, so a figure in it is not theirs to use.
+
+- An agent that names a team skill gets the `skill` tool for it, and is told the name and `when` of each one it names,
+  whether or not it names `skill` itself. Each member of a team has its own `skills:`: it sees its own, not its lead's.
+- The tool's answer says it is the team's way of doing this kind of work, that what the person asks now wins, and that
+  it never stands for a person's yes to an action.
+- **Saving** an agent that names a skill that exists nowhere is refused. One that is deleted, or is off, does not break
+  the agent: it runs without that skill, and the editor is shown a warning that names it.
+- Each change is checked against the revision it was read at. A `PATCH` or `DELETE` with an old revision is a 409.
+
+| Route | Who | What it does |
+|---|---|---|
+| `GET /skills/shared` | who may use skills | the team's skills by name, those that are off too |
+| `POST /skills/shared` | editors of agents (`server.agent_editors`) | a new one: `name`, `when`, `text`, `on` (true), `source` (null) |
+| `PATCH /skills/shared/{name}` | editors | any of `when`, `text`, `on`, `source`, and `revision` (required) |
+| `DELETE /skills/shared/{name}?revision=N` | editors | removes it |
+
+`GET /agents/parts` lists them beside the pack's skills, with `source` (`files` or `shared`) and `on`.
 
 ## Skill, memory or an agent's own `skills:`?
 

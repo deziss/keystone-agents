@@ -123,6 +123,14 @@ async def served(keystone: Keystone) -> AsyncIterator[httpx.AsyncClient]:
         yield http
 
 
+async def test_the_agent_list_carries_the_labels_of_each_agent() -> None:
+    labelled = WORKER.model_copy(update={"labels": {"group": "Sales"}})
+    keystone, _ = project(["unused"], agents=[labelled])
+    async with served(keystone) as http:
+        listed = {a["name"]: a for a in (await http.get("/agents/specs")).json()["agents"]}
+    assert listed["desk"]["labels"] == {"group": "Sales"}
+
+
 async def test_the_routes_create_change_and_remove_with_a_revision() -> None:
     keystone, _ = project(["unused"])
     async with served(keystone) as http:

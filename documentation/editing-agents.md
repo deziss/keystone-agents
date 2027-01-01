@@ -47,8 +47,8 @@ curl -X POST $APP/agents/specs/clerk/rollback -d '{"version": 2, "based_on": 4}'
 
 | Route | |
 |---|---|
-| `GET /agents/parts` | What a draft may name: `models` (`names`, `default`), `tools`, `mcp` (each server with the `scopes` your files use, and its tools), `skills`, `collections`, `members`. For the pickers of an editor |
-| `GET /agents/specs` | Every agent: `source` (`files`, `edited` or `database`), its version, who changed it last. `lasting: false` means there is no database |
+| `GET /agents/parts` | What a draft may name: `models` (`names`, `default`), `tools`, `mcp` (each server with the `scopes` your files use, and its tools), `skills` (the pack's and the team's, each with `source` and `on`), `collections`, `members`. For the pickers of an editor |
+| `GET /agents/specs` | Every agent: `source` (`files`, `edited` or `database`), its version, who changed it last, and its `labels` as they are in its document (`{}` when it has none; the web app groups agents by `labels.group`). `lasting: false` means there is no database |
 | `GET /agents/specs/{name}?version=` | The agent as data, the way you would write it in YAML. `fixed` says why, if it can only be changed in code |
 | `POST /agents/specs/check` | All problems of a draft at once, and what it would change |
 | `POST /agents/specs/try` | [Try a draft](#try-a-draft) before you save it |
@@ -89,7 +89,7 @@ Delete it, and it is served no more (`404 agent.not_found`). A question it works
 
 A spec can name code to import and files to read. Over HTTP that would let an editor run anything on your server, so a draft may only name what your project already has:
 
-- **Allowed:** texts, limits, switches, `tools:` by name, `members:`, `model:` by name, `knowledge:`, skills of the pack, `filesystem: state` or `store`, an MCP server with scopes that an agent in your files already uses, and one [added while the app runs](tools.md#a-server-added-while-the-app-runs).
+- **Allowed:** texts, limits, switches, `tools:` by name, `members:`, `model:` by name, `knowledge:`, skills of the pack and the team's [shared skills](skills.md#the-teams-shared-skills) by name, `filesystem: state` or `store`, an MCP server with scopes that an agent in your files already uses, and one [added while the app runs](tools.md#a-server-added-while-the-app-runs).
 - **Refused:** `middleware:`, tools with settings or `import:`, `graph:`, remote agents, a `schema:` of your own, prompt *files*, folders, a sandbox shell.
 - What the agent has from your files stays. You can edit the prompt of an agent with `middleware:`; just send the middleware back unchanged.
 
