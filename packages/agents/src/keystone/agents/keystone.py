@@ -95,6 +95,10 @@ def _specs(agents: Sequence[AgentSpec] | Mapping[str, AgentSpec]) -> dict[str, A
 
 
 class Keystone(Asking, Editing):
+    uses: set[str]
+    """Features of ours that the project's own code makes use of, where no agent does: `computer`, when its routes put a
+    person's browser to work. They stand as used in `GET /capabilities`; switches and roles still count."""
+
     def __init__(self, agents: Sequence[AgentSpec] | Mapping[str, AgentSpec] = (), *, models: Any = None,
                  default_model: str | None = None, entry: str | Sequence[str] | None = None,
                  pack: Pack | str | Path | None = None, context: ContextConfig | Mapping[str, Any] | None = None,
@@ -163,9 +167,6 @@ class Keystone(Asking, Editing):
         self.own_features: dict[str, Callable[[Principal], str | None]] = {}
         """Features of the project itself, which stand in `GET /capabilities` beside ours: why each is off for a person,
         or None when it is on."""
-        self.uses: set[str] = set()
-        """Features of ours that the project's own code makes use of, where no agent does: `computer`, when its routes
-        put a person's browser to work. They stand as used in `GET /capabilities`; switches and roles still count."""
         self.rules = ApprovalRules(approvals, self.open)
         self.builder.rules = bool(self.rules)
         self.builder.extra_middleware += [self._hears_rules] if self.rules.config.from_chat else []
@@ -174,7 +175,7 @@ class Keystone(Asking, Editing):
         self.on_forget: list[Callable[[str], Awaitable[None]]] = [self.spending.forget_chat, self.rules.forget_chat]
         """Called with a stored chat that is deleted."""
         self.on_run = [self.rules.note, self.spending.note]
-        self.on_end, self.follows, self.before_save, self.checks = [self.spending.ended], [], [], []
+        self.on_end, self.follows, self.before_save, self.checks, self.uses = [self.spending.ended], [], [], [], set()
         self.on_close: list[Callable[[], Awaitable[None]]] = []
         """Called as this Keystone closes, before it lets go of the database."""
         self.requests = Requests(self.pack, self.display, as_settings(RequestsConfig, requests), self.open)
