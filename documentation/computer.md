@@ -98,6 +98,17 @@ computer: {desktop: true}
 
 The person finds a dock on the screen with the browser, the files and a terminal, also before an agent opened anything. The terminal is a shell where the agent's commands run, and works only while the person has the computer in hand. Off, nothing of it is started.
 
+## Videos
+
+The engine can record a video that a page plays: its main video is played with sound, and its picture and sound are written to a WebM file, in pieces as they come. The file is read from the computer in pieces and deleted there once read.
+
+- From Python: `await computers.watch(person, thread, url, length)` gives a `Recording` (its `name`, `bytes`, `seconds`, and `stopped`: `ended`, `time` or `size`); `computers.fetch(person, thread, recording)` gives its bytes in pieces.
+- `length` is the most seconds it may take, at most 1800. Each recording is at most 400 MB; the browser's disk is memory. At 720p and the bitrate used, 30 minutes is about 380 MB.
+- One at a time for each computer.
+- Refused, with the reason: no video on the page; copy protection (encrypted media, the page has media keys); a video from another site that doesn't let its picture be read (no CORS); a captcha, or a page that asks for a sign-in (the person signs in by hand); a browser that won't play it with sound even after a click on the page; a browser that can't record WebM.
+- Nothing is done to get round copy protection, captchas or blocks, and nothing hides that it is a program. Sites closed to agents stay closed.
+- Not yet: an agent tool for it, and the library entry of the result.
+
 ## Files
 
 With a [folder](folder.md) for each person, their files lie in `files` in the terminal. What a command writes there is kept, and other agents can open it. Everything else stays on the computer.
@@ -137,10 +148,21 @@ docker compose -f computers.yaml up -d
 keystone must run in a container of the same machine and see their folders; the top of the file shows the lines to add to its service.
 
 - **Two containers each.** Commands run in one that has no way to any network, not even to keystone. The browser is in the other, and goes through keystone as above. Neither has any capability, and their disks are read-only apart from a little memory.
-- **Nothing stays.** When a computer is given back (`DELETE /computer`, or unused for `idle_minutes`), its containers end, and Docker starts them anew, empty. Use a [folder](folder.md) for files that should last. Sign-ins don't.
+- **Nothing stays.** When a computer is given back (`DELETE /computer`, or unused for `idle_minutes`), its containers end, and Docker starts them anew, empty. Use a [folder](folder.md) for files that should last. Sign-ins don't, unless `keep_sign_ins` is set: see [keeping sign-ins](#keeping-sign-ins).
 - After each command, whatever it left running is ended.
 - When all are in use, the next person is told so. One that nobody used or watched for a minute is taken back for them.
 - `terminal_sites` doesn't work here.
+
+### Keeping sign-ins
+
+With `keep_sign_ins: true` (on `machine: ready` only, and off by default), a person stays signed in on their next computer. The server keeps each person's cookies and site storage, sealed under the keys of `connectors: keys:` (the same keys that seal the accounts of the connected apps), in a file of its own per person and workspace, under the `folder` of `computer`. It is not in any container.
+
+- It is put into the person's place before its browser starts, kept when the place is given back and every three minutes while it is used, and wiped from the place when it is given back. If the wipe is not confirmed, the place still ends, and the next container starts empty.
+- `Computers.forget_sign_ins(person)` deletes what is kept for someone, and wipes their running place.
+- Strangers, and `per: chat`, keep nothing.
+- A file larger than 2 MB is not kept: the last one stays.
+- Not kept: sessionStorage, IndexedDB and caches. The cookies and the localStorage of each site are.
+- Open: the keys are what protects the files. Whoever has the keys and the folder can open them. If the keys are lost, the place refuses to start for that person (their file is not thrown away).
 
 ### A server you give
 
