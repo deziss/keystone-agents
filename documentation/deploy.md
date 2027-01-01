@@ -75,7 +75,7 @@ curl localhost:8080/ready
 
 - **How to reckon:** a question of this size takes about 0.15 seconds of processor time; one with ten tool calls takes several times that. If 50 people each ask one such question a minute, one process has room to spare.
 - **More people:** start more servers on the same database. Nothing else changes.
-- **The model is nearly always the narrower place.** `max_in_flight` and `when_busy` ([settings](configuration-reference.md)) say how many calls a server sends at once, and each keystone server counts its own.
+- **The model is nearly always the narrower place.** `max_in_flight` and `when_busy` ([settings](configuration-reference.md)) say how many calls a server sends at once, and each keystone server counts its own; `requests_per_minute` caps the calls a minute for a server that refuses more, also counted per process.
 - **Memory** stayed between 240 and 246 MB for one server over 4,500 questions in about 20 minutes, and none of them failed.
 - **A long chat costs a little more with each question,** because its state is read and saved whole: with 200 earlier questions one took about 0.2 seconds of processor time more. The model reads no more than before: what is sent of earlier questions has a limit of its own (`context.earlier` in the [settings](configuration-reference.md)).
 

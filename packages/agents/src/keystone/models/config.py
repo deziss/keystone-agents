@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 
 from keystone.core.principal import Effort
 from keystone.core.settings import Off
@@ -43,6 +43,9 @@ class ModelConfig(Strict):
         "how often a call is asked again when the server can't be reached or is busy"))
     max_in_flight: int = Field(default=48, ge=1, description=(
         "calls at once to this model's server; models on one server share its queue"))
+    requests_per_minute: int | None = Field(default=None, ge=1, description=(
+        "requests a minute to this model's server and key, across its models and efforts, for a server or key that "
+        "refuses more (default: no limit); each keystone process counts its own"))
     when_busy: int = Field(default=16, ge=1, description=(
         "calls at once while the server is busy or doesn't say (a server of your own; others are never asked)"))
     beside_talk: int | None = Field(default=None, ge=1, description=(
@@ -71,6 +74,12 @@ class ModelConfig(Strict):
         "what of `context:` is different for this model, such as `{budget: {reply_share: 0.3}, "
         "approx_chars_per_token: 1.5}`"))
     params: dict[str, Any] = Field(default_factory=dict, description="more arguments for the LangChain model")
+
+    @field_validator("requests_per_minute", mode="before")
+    @classmethod
+    def _no_limit(cls, value: Any) -> Any:
+        """`env:NAME:-` gives "" when the variable is unset: that is no limit."""
+        return None if value == "" else value
 
     @property
     def is_local(self) -> bool:

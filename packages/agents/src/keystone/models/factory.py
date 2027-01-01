@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
+from langchain_core.rate_limiters import InMemoryRateLimiter
 
 from keystone.core.errors import NotFoundError
 from keystone.core.http import bearer
@@ -89,6 +90,10 @@ def _known_as(name: str, model: BaseChatModel) -> BaseChatModel:
     return model
 
 
+def _secret(config: ModelConfig) -> str | None:
+    return config.api_key.get_secret_value() if config.api_key is not None else None
+
+
 class ConfiguredModels:
     """Models by name from config. A value may be a `ModelConfig`, its dict, or a ready `BaseChatModel`. Each model has
     its name here in its `metadata`, so whoever hears of a call knows which one it was."""
@@ -99,6 +104,7 @@ class ConfiguredModels:
         self._windows: dict[str, tuple[int, float]] = {}
         self._queues: dict[str, ModelQueue] = {}
         self._health: dict[str, Health] = {}
+        self._limiters: dict[tuple[str, str | None], InMemoryRateLimiter] = {}
         self._lock = threading.Lock()
         for name, value in models.items():
             if isinstance(value, BaseChatModel):
@@ -145,6 +151,22 @@ class ConfiguredModels:
         calls = ModelCalls(waits, window=lambda: self.context_tokens(name))
         return replace(calls, retries=config.retries, priority=config.priority) if config else calls
 
+    def _limiter(self, config: ModelConfig) -> InMemoryRateLimiter | None:
+        """The limiter shared by every model on this server with this key, at the smallest limit set for any of them.
+        Each model waits its turn in LangChain, before each request. Counted by this process alone. Called under
+        `self._lock`."""
+        server, key = config.base_url or config.provider, _secret(config)
+        limits = [c.requests_per_minute for c in self._configs.values()
+                  if (c.base_url or c.provider) == server and _secret(c) == key and c.requests_per_minute]
+        if not limits:
+            return None
+        if (server, key) not in self._limiters:
+            per_minute = min(limits)
+            self._limiters[(server, key)] = InMemoryRateLimiter(
+                requests_per_second=per_minute / 60, check_every_n_seconds=0.05,
+                max_bucket_size=max(1, per_minute // 60))
+        return self._limiters[(server, key)]
+
     def get(self, name: str | None = None, effort: Effort | None = None) -> BaseChatModel:
         key = name or self.default
         if key is None:
@@ -157,6 +179,8 @@ class ConfiguredModels:
             if key not in self._configs:
                 raise NotFoundError(f"no model named '{key}' (known: {', '.join(self.names())})")
             model = _known_as(key, build_model(self._configs[key], effort))
+            if (limiter := self._limiter(self._configs[key])) is not None:
+                model.rate_limiter = limiter
             self._ready[(key, effort)] = model
             return model
 
