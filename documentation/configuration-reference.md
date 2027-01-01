@@ -347,6 +347,7 @@ By name. One named model. `provider` is any `init_chat_model` provider (openai, 
 | `<name>.stall` | number | `300` | seconds a reply that has begun may say nothing before it is given up and asked again (local models) |
 | `<name>.retries` | whole number | `2` | how often a call is asked again when the server can't be reached or is busy |
 | `<name>.max_in_flight` | whole number | `48` | calls at once to this model's server; models on one server share its queue |
+| `<name>.requests_per_minute` | whole number |  | requests a minute to this model's server and key, across its models and efforts, for a server or key that refuses more (default: no limit); each keystone process counts its own |
 | `<name>.when_busy` | whole number | `16` | calls at once while the server is busy or doesn't say (a server of your own; others are never asked) |
 | `<name>.beside_talk` | whole number |  | calls at once of all other work while somebody talks with an agent, so that they hear it soon (default: no limit of its own; what is spoken goes first in any case) |
 | `<name>.busy_at` | whole number | `48` | requests running on the server, anyone's, from which it counts as busy |
