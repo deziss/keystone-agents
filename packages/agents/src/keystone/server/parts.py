@@ -21,6 +21,7 @@ from keystone.core.specparts import McpBinding
 from keystone.core.specs import Worker
 from keystone.core.tooling import meta_of, writes
 from keystone.server.specs import Editor
+from keystone.skills import Skills
 from keystone.tools import TOOLS
 
 if TYPE_CHECKING:
@@ -49,7 +50,8 @@ def part_routes(app: FastAPI, keystone: Keystone) -> None:
         """Only what there is: a tool of a feature that is off or not set up is left out."""
         return {"models": _models(keystone), "tools": await tools(),
                 "mcp": [await _served(keystone, binding) for binding in bindings(keystone)],
-                "skills": _skills(keystone), "collections": _collections(keystone), "members": _members(keystone)}
+                "skills": [*_skills(keystone), *await _team_skills(keystone)],
+                "collections": _collections(keystone), "members": _members(keystone)}
 
 
 def _models(keystone: Keystone) -> dict[str, Any]:
@@ -111,9 +113,17 @@ async def _served(keystone: Keystone, binding: McpBinding) -> dict[str, Any]:
             "tools": [shown_tool(t) for t in tools], "problem": problem}
 
 
-def _skills(keystone: Keystone) -> list[dict[str, str]]:
+def _skills(keystone: Keystone) -> list[dict[str, Any]]:
     folders = keystone.pack.skills if keystone.pack is not None else []
-    return [{"name": folder.name, "description": _about(folder)} for folder in folders]
+    return [{"name": folder.name, "description": _about(folder), "source": "files", "on": True} for folder in folders]
+
+
+async def _team_skills(keystone: Keystone) -> list[dict[str, Any]]:
+    """The team's shared skills, those that are off too: `on` tells whether an agent is given them."""
+    if not keystone.features.skills:
+        return []
+    skills = keystone.service("skills", Skills)
+    return [{"name": s.name, "description": s.when, "source": "shared", "on": s.on} for s in await skills.team_all()]
 
 
 def _about(folder: Path) -> str:

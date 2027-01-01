@@ -109,7 +109,8 @@ def spec_routes(app: FastAPI, keystone: Keystone) -> None:
         spec, problems = await draft(body.name, body.spec)
         now = keystone.agents.get(body.name)
         differs: list[Change] = changes(now, spec) if now is not None and spec is not None else []
-        return {"ok": not problems, "problems": [_problem(p) for p in problems], "changes": differs}
+        blocked = any(p.severity == "error" for p in problems)
+        return {"ok": not blocked, "problems": [_problem(p) for p in problems], "changes": differs}
 
     @app.post("/agents/specs/try")
     async def try_out(body: Try, person: Editor) -> Tried:
@@ -118,7 +119,7 @@ def spec_routes(app: FastAPI, keystone: Keystone) -> None:
         question = checked_text(body.question, app.state.config.max_question_chars)
         depth_named(keystone.builder.depths, body.depth)
         spec, problems = await draft(body.name, body.spec)
-        if spec is None or problems:
+        if spec is None or any(p.severity == "error" for p in problems):
             raise SpecRefusedError(f"agent '{body.name}' was not tried: {len(problems)} problem(s)", problems=problems)
         return await draft_tried(keystone, person, spec, question, body.depth)
 

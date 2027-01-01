@@ -81,17 +81,27 @@ class _Shelf(BackendProtocol):
 
 
 def skill_folders(spec: AgentSpec, pack: Pack | None, root: Path) -> dict[str, Path]:
-    """The agent's skills by name: a skill of the pack, a folder with a SKILL.md, or a folder of such folders."""
-    known = {p.name: p for p in pack.skills} if pack is not None else {}
+    """The agent's skills in files by name: a skill of the pack, a folder with a SKILL.md, or a folder of such folders.
+    A name of none of these is one of the team's shared skills: those are given while the app runs, not here."""
     found: dict[str, Path] = {}
     for ref in spec.skills:
-        folder = known.get(ref) or (root / ref).resolve()
-        inside = [folder] if (folder / "SKILL.md").is_file() else sorted(p.parent for p in folder.glob("*/SKILL.md"))
-        if not inside:
-            raise ConfigError(f"{spec.name}: no skill '{ref}'", fix="name a skill of the pack, a folder with a "
-                              "SKILL.md, or a folder of such folders")
-        found |= {p.name: p for p in inside}
+        inside = _inside(ref, pack, root)
+        if inside:
+            found |= {p.name: p for p in inside}
     return found
+
+
+def team_names(spec: AgentSpec, pack: Pack | None, root: Path) -> list[str]:
+    """The agent's skills that are not in files: the team's shared ones, kept in the store and read at each run."""
+    return [ref for ref in spec.skills if not _inside(ref, pack, root)]
+
+
+def _inside(ref: str, pack: Pack | None, root: Path) -> list[Path]:
+    known = {p.name: p for p in pack.skills} if pack is not None else {}
+    folder = known.get(ref) or (root / ref).resolve()
+    if (folder / "SKILL.md").is_file():
+        return [folder]
+    return sorted(p.parent for p in folder.glob("*/SKILL.md")) if folder.is_dir() else []
 
 
 def library_problems(agents: Mapping[str, AgentSpec], pack: Pack | None, root: Path) -> list[Problem]:

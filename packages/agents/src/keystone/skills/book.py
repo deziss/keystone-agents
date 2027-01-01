@@ -1,59 +1,88 @@
-"""A person's skills. Only the person writes one, or says yes to what an agent wrote down for them; an agent is told
-which there are and opens the one that fits."""
+"""Skills: how a person wants some work done, written once in their own words and followed by their agents when it
+fits. An agent's own `skills:` are folders the project gives it; these are the person's. The team's shared skills
+(`/skills/shared`) are written by the editors of agents, kept for every server that shares the database, and given to
+each agent that names one by name, from the next question on."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from keystone.agents.library import team_names
 from keystone.context.ranking import BM25, ranked, words
 from keystone.core.check import named_by
-from keystone.core.errors import KeystoneError, NotFoundError, existing
+from keystone.core.errors import KeystoneError, Location, NotFoundError, Problem, existing
 from keystone.core.hashing import new_id
 from keystone.core.principal import Principal
 from keystone.core.project import settings_of
 from keystone.core.results import utcnow
 from keystone.core.run import RunContext
+from keystone.core.specs import AgentSpec
 from keystone.core.state import add_own_words
 from keystone.skills.config import SkillsConfig
 from keystone.skills.writing import Draft, drafted
-from keystone.storage import LastingSkills, Skill, SkillsHere, SkillStore
+from keystone.storage import (
+    LastingSkills,
+    LastingTeamSkills,
+    Skill,
+    SkillsHere,
+    SkillStore,
+    TeamSkill,
+    TeamSkillsHere,
+    TeamSkillStore,
+)
 from keystone.storage.shared import StoreInUse
+from keystone.storage.team_skills import TEAM_NAME
 from keystone.tools import SKILL, SKILL_TOOLS
 
 if TYPE_CHECKING:
     from keystone.agents import Keystone
 
 LONGEST = {"name": 80, "when": 300}
+TEAM_WHEN = 1024
+"""How long the `when` of a team skill may be: the Agent Skills rule."""
+TEAM_SOURCE = 2_000
 THERE = "skills"
 """The service with the person's skills that are on."""
 READ = "skills_read"
 """The service with the names of those the run opened."""
+TEAM = "team_skills"
+"""The service with the team's skills that are on, by name, as the run began: only those that some agent names."""
 
 
 class SkillError(KeystoneError):
     code = "skill.refused"
 
 
+class TeamSkillConflict(KeystoneError):
+    """The name is taken, or the skill was changed since the revision that was looked at."""
+
+    code = "skill.conflict"
+
+
 class Skills:
     def __init__(self, keystone: Keystone, config: SkillsConfig | Mapping[str, Any] | None = None, *,
-                 store: SkillStore | None = None) -> None:
+                 store: SkillStore | None = None, team_store: TeamSkillStore | None = None) -> None:
         """`config`: the project's `skills:` section unless given."""
         from keystone.skills.tools import skill_tools
 
         self.keystone = keystone
         self.config, self.given = settings_of(SkillsConfig, "skills", keystone.project, config)
         self.store: StoreInUse[SkillStore] = StoreInUse(keystone, store, SkillsHere, LastingSkills)
+        self.team: StoreInUse[TeamSkillStore] = StoreInUse(keystone, team_store, TeamSkillsHere, LastingTeamSkills)
         keystone.services["skills"] = self
         keystone.on_run.append(self._note)
         keystone.builder.notes_of_tools[SKILL] = self._told
+        keystone.builder.notes.append(self._told_team)
+        keystone.before_save.append(self._saving)
+        keystone.checks.append(self._checking)
         for tool in skill_tools(self):
             keystone.builder.defined_tools.setdefault(tool.name, tool)
         keystone.builder.forget()
 
     def __bool__(self) -> bool:
-        """Whether the project uses skills: it has the section, or an agent has the tool."""
-        return self.keystone.features.skills and (self.given or self._followed())
+        """Whether the project uses skills: it has the section, or an agent has the tool or names a team skill."""
+        return self.keystone.features.skills and (self.given or self._followed() or bool(self._wanted()))
 
     def _followed(self) -> bool:
         return named_by(SKILL_TOOLS, self.keystone.agents)
@@ -106,14 +135,124 @@ class Skills:
         if any(s.name.casefold() == name.casefold() and s.id != but for s in await self.all(person)):
             raise SkillError(f"there is a skill “{name}” already", fix="change that one, or take another name")
 
+    # the team's shared skills
+
+    async def team_all(self) -> list[TeamSkill]:
+        """By name, those that are off too."""
+        return await (await self.team.store()).all()
+
+    async def _team_one(self, name: str) -> TeamSkill:
+        return existing(next((s for s in await self.team_all() if s.name == name), None), f"team skill '{name}'")
+
+    def team_checked(self, *, name: str, when: str, text: str, source: str | None) -> dict[str, Any]:
+        """What a team skill holds, as it is kept; a problem says why it can't be."""
+        if not TEAM_NAME.fullmatch(name) or len(name) > 64:
+            raise SkillError("a team skill's name has 1 to 64 small letters, digits and dashes, and neither begins nor "
+                             "ends with a dash, nor has two together", fix="take another name")
+        when, text = " ".join(when.split()), text.strip()
+        for field, value, most in (("when", when, TEAM_WHEN), ("text", text, self.config.shared_chars)):
+            if not value:
+                raise SkillError(f"a skill needs its `{field}`")
+            if len(value) > most:
+                raise SkillError(f"the `{field}` of a team skill may have {most:,} characters, this has {len(value):,}")
+        source = source.strip() if source else None
+        if source and len(source) > TEAM_SOURCE:
+            raise SkillError(f"the `source` of a team skill may have {TEAM_SOURCE:,} characters")
+        return {"name": name, "when": when, "text": text, "source": source or None}
+
+    async def team_add(self, person: Principal, name: str, when: str, text: str, *, on: bool = True,
+                       source: str | None = None) -> TeamSkill:
+        said = self.team_checked(name=name, when=when, text=text, source=source)
+        shared = await self.team_all()
+        if any(s.name == said["name"] for s in shared):
+            raise self._taken(name)
+        if len(shared) >= self.config.shared_most:
+            raise SkillError(f"the team has {self.config.shared_most} skills already", fix="delete one first")
+        made = TeamSkill(**said, on=on, changed_by=person.user_id)
+        kept = await (await self.team.store()).put(made, based_on=0)
+        if kept is None:
+            raise self._taken(name)
+        return kept
+
+    async def team_change(self, person: Principal, name: str, *, revision: int, when: str | None = None,
+                          text: str | None = None, on: bool | None = None, source: str | None = None,
+                          source_given: bool = False) -> TeamSkill:
+        """What is given changes; `source` is cleared by giving null, and only then. `revision`: as it was read."""
+        before = await self._team_one(name)
+        if before.revision != revision:
+            raise self._changed(name)
+        said = self.team_checked(name=name, when=when or before.when, text=text or before.text,
+                                 source=source if source_given else before.source)
+        updated = before.model_copy(update=said | {"on": before.on if on is None else on, "changed_at": utcnow(),
+                                                   "changed_by": person.user_id})
+        kept = await (await self.team.store()).put(updated, based_on=revision)
+        if kept is None:
+            raise self._changed(name)
+        return kept
+
+    async def team_delete(self, person: Principal, name: str, *, revision: int) -> None:
+        before = await self._team_one(name)
+        if before.revision != revision or not await (await self.team.store()).remove(name, revision):
+            raise self._changed(name)
+
+    @staticmethod
+    def _taken(name: str) -> TeamSkillConflict:
+        return TeamSkillConflict(f"there is a team skill “{name}” already", fix="change that one, or take another name")
+
+    @staticmethod
+    def _changed(name: str) -> TeamSkillConflict:
+        return TeamSkillConflict(f"the team skill “{name}” was changed meanwhile", fix="read it again, then change it")
+
+    async def _named(self, spec: AgentSpec, *, saving: bool) -> list[Problem]:
+        """The team skills an agent names that are missing or off. Missing is a reason to refuse a save, and otherwise
+        a warning: the agent then runs without it."""
+        if not self.keystone.features.skills:
+            return []
+        builder = self.keystone.builder
+        names = team_names(spec, builder.pack, builder.root)
+        if not names:
+            return []
+        stored = {s.name: s for s in await self.team_all()}
+        where = Location(path=f"agents.{spec.name}.skills")
+        found = []
+        for name in names:
+            if (skill := stored.get(name)) is None:
+                found.append(Problem(
+                    code="skills.unknown", severity="error" if saving else "warning",
+                    message=f"{spec.name}: there is no skill '{name}'" + ("" if saving else ", so it runs without it"),
+                    fix="name a skill of the pack, a folder with a SKILL.md, or one the team shares", location=where))
+            elif not skill.on:
+                found.append(Problem(code="skills.off", severity="warning", location=where,
+                                     message=f"{spec.name}: the team skill '{name}' is off, so it runs without it",
+                                     fix="turn it on, or take it out of `skills:`"))
+        return found
+
+    async def _saving(self, spec: AgentSpec) -> list[Problem]:
+        return await self._named(spec, saving=True)
+
+    async def _checking(self, spec: AgentSpec) -> list[Problem]:
+        return await self._named(spec, saving=False)
+
+    # a run
+
+    def _wanted(self) -> set[str]:
+        """The team skills that some agent of the project names."""
+        builder = self.keystone.builder
+        return {n for spec in self.keystone.agents.values() for n in team_names(spec, builder.pack, builder.root)}
+
     async def _note(self, ctx: RunContext) -> None:
-        """The run knows the person's skills. One it opened before it moved to another server counts as opened."""
-        if not (self.keystone.features.skills and self._followed()):
+        """The run knows the person's skills and the team's. One it opened before it moved to another server counts as
+        opened. The team's are read now, so that a change made a moment ago is used by this question."""
+        if not self.keystone.features.skills:
+            return
+        wanted = self._wanted()
+        if not (self._followed() or wanted):
             return
         ctx.services[THERE] = there = [s for s in await self.all(ctx.principal) if s.on]
         for skill in there:
             if skill.name in (ctx.service(READ) or []):
                 follow(ctx, skill)
+        ctx.services[TEAM] = {s.name: s for s in await self.team_all() if s.on and s.name in wanted}
 
     def _told(self, ctx: RunContext, question: str, state: dict[str, Any]) -> str | None:
         """What stands after the question for an agent that can open them (a context provider)."""
@@ -130,6 +269,21 @@ class Skills:
             f"The person wrote down how they want some work done. When one of these fits the question, open it with "
             f"`{SKILL}` before you begin, and follow it.", *(f"- {s.name}: {s.when}" for s in shown),
             *([f"({left} more that seem to fit less; when they name one, open it.)"] if left else [])])
+
+    def _told_team(self, ctx: RunContext, question: str, state: dict[str, Any]) -> str | None:
+        """The team's skills this agent names, told to it whether or not it names the tool: it has the tool for them.
+        A person's own skill of the same name wins, so it is not told here."""
+        spec: AgentSpec | None = ctx.service("spec")
+        team: dict[str, TeamSkill] = ctx.service(TEAM) or {}
+        if spec is None or not team:
+            return None
+        there = {s.name for s in ctx.service(THERE) or []}
+        shown = [team[n] for n in spec.skills if n in team and n not in there]
+        if not shown:
+            return None
+        return "\n".join([
+            f"The team has ways of doing some work. When one of these fits the question, open it with `{SKILL}` "
+            "before you begin, and follow it.", *(f"- {s.name}: {s.when}" for s in shown)])
 
 
 def follow(ctx: RunContext, skill: Skill) -> None:

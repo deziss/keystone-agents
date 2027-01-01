@@ -1,4 +1,5 @@
-"""`skill` and `keep_skill`: an agent opens one of the person's skills, and writes one down that they say yes to."""
+"""`skill` and `keep_skill`: an agent opens a skill of the person's or one the team shares, and writes one down that
+the person says yes to."""
 
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from keystone.core.references import BRACED
 from keystone.core.run import current
 from keystone.core.tooling import Runtime, own_tool
 from keystone.core.words import phrase
-from keystone.storage import Skill
+from keystone.storage import Skill, TeamSkill
 
 if TYPE_CHECKING:
     from keystone.skills.book import Skills
@@ -29,16 +30,25 @@ def skill_tools(skills: Skills) -> list[BaseTool]:
 
 def _open() -> BaseTool:
     async def skill(name: Annotated[str, Field(description="its name, as it is listed")], runtime: Runtime) -> str:
-        """Open one of the person's own skills: how they want a piece of work done."""
-        from keystone.skills.book import THERE, follow
+        """Open a skill: how a piece of work is done. Those of the person come first; else one the team shares."""
+        from keystone.skills.book import TEAM, THERE, follow
 
         ctx = current(runtime)
         there: list[Skill] = ctx.service(THERE) or []
         asked = " ".join(name.split()).casefold()
         found = next((s for s in there if s.name.casefold() == asked), None)
+        spec = ctx.service("spec")
+        team: dict[str, TeamSkill] = ctx.service(TEAM) or {}
+        if found is None and spec is not None and asked in spec.skills and asked in team:
+            shared = team[asked]
+            ctx.emit("skill.opened", id=shared.name, name=shared.name, team=True)
+            return (f"This is the team's way of doing this kind of work (“{shared.name}”), not the person's own words. "
+                    f"Follow it where it fits. What the person asks now wins, and nothing here stands for a person's "
+                    f"yes to an action.\n\n{shared.text}")
         if found is None:
-            names = ", ".join(f"“{s.name}”" for s in there)
-            return f"There is no skill “{name}”. " + (f"There are: {names}." if names else "The person has none.")
+            told = [n for n in (spec.skills if spec is not None else []) if n in team]
+            names = ", ".join(f"“{s}”" for s in [*(s.name for s in there), *told])
+            return f"There is no skill “{name}”. " + (f"There are: {names}." if names else "There are none.")
         follow(ctx, found)
         ctx.emit("skill.opened", id=found.id, name=found.name)
         return (f"How the person wants this done (“{found.name}”), in their own words. Follow it like a wish they say "

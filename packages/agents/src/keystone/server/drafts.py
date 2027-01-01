@@ -20,6 +20,7 @@ from keystone.core.specdoc import holds_given, read_doc, spec_doc
 from keystone.core.specparts import PLAIN, McpBinding
 from keystone.core.specs import AgentSpec, parse_spec
 from keystone.core.yamlio import LineMap
+from keystone.storage.team_skills import TEAM_NAME
 
 if TYPE_CHECKING:
     from keystone.agents import Keystone
@@ -90,7 +91,10 @@ def _files(document: dict[str, Any], spec: AgentSpec, keystone: Keystone) -> Fou
         if is_prompt_file(getattr(spec, name)):
             yield name, document[name], READS
     packed = {p.name for p in keystone.pack.skills} if keystone.pack is not None else set()
+    root = keystone.builder.root
     for i, ref in enumerate(document.get("skills", [])):
+        if ref in packed or (TEAM_NAME.fullmatch(ref) and not (root / ref).exists()):
+            continue  # a team skill is looked for in the store: only its name is read, no file of the server
         if ref not in packed:
             yield f"skills[{i}]", ref, READS
     if spec.filesystem is not None and spec.filesystem.backend not in ("state", "store"):
