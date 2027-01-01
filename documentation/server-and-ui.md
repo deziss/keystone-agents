@@ -132,7 +132,7 @@ A run goes on when the connection closes.
 | Route | What it does |
 |---|---|
 | `GET /agents` | Whom one can talk to. `role` is `assistant` for the one agent each person has, `can_call` says whether it takes calls |
-| `GET /capabilities` | Each feature: on or off for this person, and why it is off. A client can hide what is off. `files` and `artifacts` say in `keep_days` how long they are kept, `null`: until they are deleted. `standing`, `own_agents` and `approvals` name in `parts` what of theirs the project switched on: `try`, `fewer`, `webhook`, `updates`; `team`; `from_chat`. A project adds features of its own in Python: `ks.own_features["map"] = lambda person: None` (or the reason why it is off for them) |
+| `GET /capabilities` | Each feature: on or off for this person, and why it is off. A client can hide what is off. `files` and `artifacts` say in `keep_days` how long they are kept, `null`: until they are deleted. `standing`, `own_agents` and `approvals` name in `parts` what of theirs the project switched on: `try`, `fewer`, `webhook`, `updates`; `team`; `from_chat`. A project adds features of its own in Python: `ks.own_features["map"] = lambda person: None` (or the reason why it is off for them) A project whose own code puts a feature to use, where no agent does, says so in `Keystone.uses`: `keystone.uses.add("computer")` opens `/computer` to people without giving any agent a browser. |
 | `GET /health`, `GET /ready` | Is it up; is it taking questions (503 while it stops, or while its database or a model server doesn't answer) |
 
 **Lists** that can grow come in pages: `?limit=` (50, at most 200) and `?after=` the `next` of the page before.

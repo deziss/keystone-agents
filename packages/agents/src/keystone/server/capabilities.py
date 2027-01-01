@@ -135,7 +135,7 @@ def _pack_files(keystone: Keystone) -> list[Capability]:
 
 
 def _used(keystone: Keystone, config: ServerConfig) -> set[str]:
-    """What the project, or an agent served here, makes use of."""
+    """What the project, its own code (`Keystone.uses`), or an agent served here, makes use of."""
     served = served_agents(keystone, config)
     by_agent: dict[str, Callable[[str], object]] = {
         FILES: keystone.reads_files, ARTIFACTS: keystone.makes_files, REQUESTS: keystone.drafts_requests,
@@ -158,7 +158,7 @@ def _used(keystone: Keystone, config: ServerConfig) -> set[str]:
     used |= {CALLS} if voice and voice.can_call else set()
     used |= {offer for offer in (MAIL, CALENDAR) if connectors and connectors.offers(offer)}
     used |= {ACCOUNTS} if connectors and connectors.providers else set()
-    return used | parts | {feature for feature, there in by_project.items() if there}
+    return used | parts | keystone.uses | {feature for feature, there in by_project.items() if there}
 
 
 def capabilities(keystone: Keystone, config: ServerConfig, principal: Principal) -> list[Capability]:
