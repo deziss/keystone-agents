@@ -11,11 +11,12 @@ from typing import Literal
 
 from text_to_num import Token, find_numbers
 
+from keystone.core.code import code_in, within
 from keystone.core.daynames import MOST_JOINED, any_day
 from keystone.core.digits import Digits, Writing, digits_pattern, read_digits
 from keystone.core.display import DEFAULT_DISPLAY, Display
 from keystone.core.pack import FigureRules
-from keystone.core.references import BRACED
+from keystone.core.references import BRACED, REFERENCE
 from keystone.core.units import CURRENCIES, CURRENCY_NAMES, CURRENCY_SIGNS, currencies
 from keystone.verify.multiples import MULTIPLES
 
@@ -141,6 +142,13 @@ def mask(text: str, pattern: re.Pattern[str]) -> str:
     return pattern.sub(lambda m: " " * len(m.group(0)), text)
 
 
+def _without_references(text: str) -> str:
+    """Braces in code are mostly the code's own, and a number in them (`{"revenue": 120}`) is typed like any other."""
+    code = code_in(text)
+    return BRACED.sub(lambda m: m[0] if within(m.start(), code) and not REFERENCE.fullmatch(m[0]) else " " * len(m[0]),
+                      text)
+
+
 def quantity_word(text: str, at: int, quantities: Collection[str]) -> tuple[str, int] | None:
     """The unit of measure written at a place in the text ("12 km", "12 visits" for `visit`) and where it ends."""
     for name in sorted(quantities, key=len, reverse=True):
@@ -237,7 +245,7 @@ def typed_figures(text: str, rules: FigureRules | None = None, *, quantities: Co
     """The figures typed in `text`, outside references. `quantities` are the units of measure in use, `names` the
     places where the text writes a name the data holds ("0-30 days", "Lake 7")."""
     rules, writing = rules or FigureRules(), Writing.of(display)
-    masked = mask(text, BRACED)
+    masked = _without_references(text)
     for a, b in names:
         masked = masked[:a] + " " * (b - a) + masked[b:]
     for pattern in (days_pattern(display), NAMED, RATE_BASE, ORDINAL, QUOTED):

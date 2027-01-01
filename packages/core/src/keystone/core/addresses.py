@@ -11,6 +11,7 @@ from typing import Any, get_args
 
 import httpx
 
+from keystone.core.code import by_part, shut_blocks
 from keystone.core.errors import KeystoneError
 from keystone.core.references import bare, resolve, strings
 from keystone.core.results import Results
@@ -35,6 +36,17 @@ _LOADS = re.compile(r"\b(?:src\w*|href|data|poster|action|formaction|background|
                     r"style|iframe|object|embed|link|meta|base|form|svg|math)\b", re.IGNORECASE)
 _BARE = re.compile(r"(?:\b(?:https?|ftp|wss?|file)\s?:[/\\]{1,}|\b(?:javascript|data|vbscript):(?=\S)|\bwww\.)"
                    r"[^\s<>\"'`|]+", re.IGNORECASE)
+_FETCHED = re.compile(r"(?:\b(?:https?|ftp|wss?|file)\s?:[/\\]{1,}|\bwww\.)[^\s<>\"'`|]+", re.IGNORECASE)
+"""An address in code, where `data:` and `javascript:` are words like any other."""
+_NOBODYS = re.compile(
+    r"(?:(?:https?|wss?)://)?(?:127\.0\.0\.1|0\.0\.0\.0|\[::1\]|www\.w3\.org"
+    r"|(?:[a-z0-9-]+\.)*(?:example(?:\.com|\.org|\.net)?|test|invalid|localhost))"
+    r"(?::(?:\d+|\$\{?\w+\}?))?(?=[/?#]|[\])}.,;]*$)", re.IGNORECASE)
+"""Addresses that lead to nobody who could listen: this machine, the names kept for examples, and the names of XML's
+namespaces. Code is full of them."""
+_NAMED_TAG = re.compile(r"(?<![^\s`(])<(script|style|iframe|object|embed|link|meta|base|form|svg|math)>"
+                        r"(?![^\s`.,;:!?)])", re.IGNORECASE)
+"""A tag that a sentence speaks of: "the <form> element". Its name stays."""
 _PAGE = re.compile(r"#page=\d+$")
 """The page of a PDF, which code adds to an address that was given."""
 _AFTER = ".,;:!?*_~'\""
@@ -139,10 +151,13 @@ def count_page(ctx: RunContext, most: int) -> None:
     read.append(1)
 
 
-def safe_text(text: str, given: GivenAddresses) -> tuple[str, list[str]]:
+def safe_text(text: str, given: GivenAddresses, *, answer: bool = False) -> tuple[str, list[str]]:
     """Markdown fit to show the person, and what was taken out of it. An address nobody gave is removed, wherever
     it stands: a link keeps its label. Images become links, since a client loads an image without being asked, and
-    markup that loads or runs something goes."""
+    markup that loads or runs something goes. In an `answer`, which a chat shows as markdown, a block of code is shown
+    and never run, so its markup stays. An address that nobody gave goes there too, for a person may copy it, unless it
+    leads to nobody (`http://localhost:3000`). A text for elsewhere, where code may be read as the page itself, has no
+    such blocks."""
     lost: list[str] = []
     removed = given.ctx.display.say(REMOVED)
 
@@ -176,10 +191,15 @@ def safe_text(text: str, given: GivenAddresses) -> tuple[str, list[str]]:
         lost.append(address)
         return removed + whole[len(address):]
 
-    text = _DEFINITION.sub(definition, _IMAGE.sub("", text))
-    text = _OUTER.sub(inline, _INLINE.sub(inline, text))
-    text = _TAG.sub(tag, text)
-    return _BARE.sub(bare, text), lost
+    def prose(part: str) -> str:
+        part = _DEFINITION.sub(definition, _IMAGE.sub("", part))
+        part = _OUTER.sub(inline, _INLINE.sub(inline, part))
+        return _BARE.sub(bare, _TAG.sub(tag, _NAMED_TAG.sub(r"\1", part)))
+
+    def code(part: str) -> str:
+        return _FETCHED.sub(lambda m: m[0] if _NOBODYS.match(m[0]) else bare(m), part)
+
+    return (by_part(text, shut_blocks(text), prose, code) if answer else prose(text)), lost
 
 
 def _readings(written: str) -> list[str]:
@@ -190,12 +210,12 @@ def _readings(written: str) -> list[str]:
     return out
 
 
-def safe_data(value: Any, given: GivenAddresses) -> Any:
+def safe_data(value: Any, given: GivenAddresses, *, answer: bool = False) -> Any:
     """`value` with `safe_text` applied to every text in it."""
     if isinstance(value, str):
-        return safe_text(value, given)[0]
+        return safe_text(value, given, answer=answer)[0]
     if isinstance(value, list):
-        return [safe_data(v, given) for v in value]
+        return [safe_data(v, given, answer=answer) for v in value]
     if isinstance(value, dict):
-        return {k: safe_data(v, given) for k, v in value.items()}
+        return {k: safe_data(v, given, answer=answer) for k, v in value.items()}
     return value

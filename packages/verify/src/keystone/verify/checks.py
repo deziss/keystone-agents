@@ -5,11 +5,13 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from collections.abc import Iterator
+from itertools import pairwise
 from typing import Any
 
 from pydantic import BaseModel
 
 from keystone.core.addresses import safe_text
+from keystone.core.code import blocks_in, code_in, within
 from keystone.core.daynames import is_english
 from keystone.core.pack import Dictionary
 from keystone.core.reconcile import gaps
@@ -55,6 +57,7 @@ TELLING_CHARS = 40
 
 def _cited(obj: BaseModel, ctx: CheckContext) -> list[Result]:
     return cited_results(references_in(obj), ctx.results)
+_STOP = re.compile(r"(?<!\d)[.!?]+(?=\s)")  # "3. Costs" is one
 
 
 @check("done")
@@ -78,7 +81,12 @@ def references(obj: BaseModel, ctx: CheckContext) -> list[Issue]:
     """Every reference names something held; figure slots name figures and table slots name lists."""
     issues = []
     for path, text in text_parts(obj):
-        for ref, found in {m.group(1): resolve(m.group(1), ctx.results) for m in BRACED.finditer(text)}.items():
+        code = code_in(text)
+        own = {m.group(1) for m in BRACED.finditer(text) if within(m.start(), code)
+               and resolve(m.group(1), ctx.results) is None}  # braces of the code itself
+        outside = {m.group(1) for m in BRACED.finditer(text) if not within(m.start(), code)}
+        for ref, found in {m.group(1): resolve(m.group(1), ctx.results) for m in BRACED.finditer(text)
+                           if m.group(1) in outside or m.group(1) not in own}.items():
             if found is None:
                 issues.append(Issue("references", path, unresolved_reason(ref, ctx.results)))
             elif found.is_list:
@@ -96,7 +104,8 @@ def references(obj: BaseModel, ctx: CheckContext) -> list[Issue]:
                    if (found := resolve(m["ref"] or m["of"], ctx.results)) is not None and (
                        source_address(found) is not None or "://" in str(found.value))]
         issues += [Issue("references", path, f"'{{{m['ref']}' is opened with a brace and never closed, and names "
-                                             "nothing you hold") for m in OPENED.finditer(text)]
+                                             "nothing you hold") for m in OPENED.finditer(text)
+                   if not within(m.start(), code)]
     for path, slot in _slots(obj):
         issues.extend(_slot(slot, path, ctx, want_list=isinstance(slot, TableRef)))
     return issues
@@ -171,12 +180,14 @@ def figures(obj: BaseModel, ctx: CheckContext) -> list[Issue]:
     for path, text in parts:
         typed = typed_in(text, held, beside.get(text, read), elsewhere=elsewhere)
         counts = list(counting.said_in(text)) if typed else []
+        blocks = blocks_in(text) if typed else []
         for one, why in typed:
             count = next((c for a, b, c in counts if a <= one.start < b and one.text in c.numbers), None)
             if count is not None:
-                issues += [] if count.holds else [Issue("figures", path, count.says)]
+                issues += [] if count.holds else [Issue("figures", path, count.says, near=_sentence(text, one.start))]
             elif not (half and one.text.lower() == "half"):
-                issues.append(Issue("figures", path, f"'{one.text}' is typed: {why}"))
+                issues.append(Issue("figures", path, f"'{one.text}' is typed: {why}", near=_sentence(text, one.start),
+                                    in_code=within(one.start, blocks)))
         issues += [Issue("figures", path, f"'{written}': {instead}")
                    for written, instead in (*(wrong_weekdays(text, held, ctx.today) if ctx.today else ()),
                                             *(signs_against(text, held) if is_english(ctx.display.locale) else ()))]
@@ -184,6 +195,14 @@ def figures(obj: BaseModel, ctx: CheckContext) -> list[Issue]:
                    for written, instead in (*units_beside_references(text, held), *figures_twice(text, held),
                                           *said_again(text, held))]
     return issues
+
+
+def _sentence(text: str, at: int) -> str:
+    """The sentence that stands at a place of a text, within its line."""
+    start = text.rfind("\n", 0, at) + 1
+    line = text[start:].split("\n", 1)[0]
+    ends = [0, *(m.end() for m in _STOP.finditer(line)), len(line)]
+    return next(line[a:b] for a, b in pairwise(ends) if a <= at - start < b).strip()
 
 
 @check("addresses")
@@ -195,7 +214,7 @@ def addresses(obj: BaseModel, ctx: CheckContext) -> list[Issue]:
                                      "cite a source by the reference of its url (e.g. {w1.results[0].url}), or leave "
                                      "it out")
             for path, text in text_parts(obj)
-            for lost in safe_text(render(text, ctx.results, ctx.display).text, ctx.given)[1]]
+            for lost in safe_text(render(text, ctx.results, ctx.display).text, ctx.given, answer=True)[1]]
 
 
 @check("caveats")
