@@ -79,10 +79,12 @@ def test_a_typed_figure_does_not_hide_in_the_braces_of_code() -> None:
 
 
 def test_a_doubt_names_the_sentence_on_one_line() -> None:
-    text = "## 1. Plan for 30 days\n\nAll is well. We need **120** servers.\n\n- Each costs: 4,500 a month.\n\nThat is it."
+    text = ("## 1. Plan for 30 days\n\nAll is well. We need **120** servers.\n\n- Each costs: 4,500 a month.\n\n"
+            "That is it.")
     ctx = context()
     said = doubts(checked(text, ctx, figures="log").logged, Answer(summary=text), ctx.results, ctx.display)
-    assert said == ["a number or a day here could not be confirmed: “1. Plan for 30 days”, “We need 120 servers”, “Each costs: 4,500 a month”"]
+    assert said == ["a number or a day here could not be confirmed: “1. Plan for 30 days”, “We need 120 servers”, "
+                    "“Each costs: 4,500 a month”"]
 
 
 def test_a_doubt_names_three_places_at_most() -> None:
