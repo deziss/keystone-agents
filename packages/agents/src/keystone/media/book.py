@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from keystone.artifacts.kinds import File, Made
-from keystone.core.errors import Location, Problem
+from keystone.core.errors import KeystoneError, Location, Problem
 from keystone.core.holding import Shown, hold, refused
 from keystone.core.project import settings_of
 from keystone.core.question import NO_SAID, agreed, without_yes
@@ -112,7 +112,7 @@ class Media:
             if not agrees:
                 return refused(f"Nothing was made or sent. {without_yes(said, NO_SAID)}")
             return await self._send(ctx, key, plan, service, estimate)
-        except MediaError as exc:
+        except KeystoneError as exc:  # a refusal of ours, or of the store (a picture that is not in this chat)
             return refused(f"Not made: {exc.advice}")
         except httpx.HTTPError as exc:
             return refused(f"Not made: the service could not be reached ({type(exc).__name__}). Nothing is known to "

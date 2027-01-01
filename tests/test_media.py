@@ -350,3 +350,11 @@ async def test_the_tool_is_given_only_where_a_kind_can_be_made(tmp_path: Any) ->
     unkeyed = {"providers": {"fal": {"kind": "fal"}}, "kinds": {"picture": {"provider": "fal", "model": "m"}}}
     keystone, _, _, _, _ = desk(tmp_path / "unkeyed", config=unkeyed)
     assert "make_media" not in [t.name for t in keystone.builder.tools_for(keystone.agents["desk"])]
+
+
+async def test_a_picture_to_start_from_that_is_not_in_the_chat_is_refused_not_raised(tmp_path: Any) -> None:
+    keystone, media, fal, _, _ = desk(tmp_path)
+    text, _ = await media.make(keystone.context(ANA, thread_id="t"), "k12",
+                               Request(**{**PICTURE, "from_picture": "art9"}))
+    assert text.startswith("Not made")
+    assert fal.posted == []
