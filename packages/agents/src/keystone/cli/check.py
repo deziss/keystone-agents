@@ -25,9 +25,11 @@ T = TypeVar("T")
 ProjectOption = Annotated[Path | None, typer.Option("--project", "-p", help="keystone.yaml or its folder")]
 
 
-def project_problems(path: Path | None, **options: Any) -> tuple[Keystone | None, list[Problem]]:
+def project_problems(path: Path | None, *, changes: dict[str, Any] | None = None, **options: Any
+                     ) -> tuple[Keystone | None, list[Problem]]:
+    """A project with everything that is wrong in it. `changes`: what a program adds to its keystone.yaml."""
     try:
-        project = load_project(path, strict=False)
+        project = load_project(path, strict=False, changes=changes)
     except ConfigError as exc:
         return None, exc.problems or [exc.as_problem()]
     ks = Keystone.from_project(project, check=False, **options)

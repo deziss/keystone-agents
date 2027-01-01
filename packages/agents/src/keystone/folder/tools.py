@@ -1,6 +1,6 @@
 """`save_data`, `save_text`, `change_text`, `open_file` and `list_files`: what an agent does with the
 person's folder. Figures get in from held results or from a program; a typed one gets in only where the agent's own
-checks let it pass, and then the file is not from code, and says so when it is opened."""
+checks let it pass, and then the file says so when it is opened. No text of an agent is a source for a figure."""
 
 from __future__ import annotations
 
@@ -178,9 +178,10 @@ def _said(ctx: RunContext, runtime: Any, text: str, there: str, ending: str) -> 
     .md or .txt are code: only the references to held results are filled in, and the rest stays letter for letter."""
     messages = [*messages_of(runtime), HumanMessage(there)]
     send_back = _figures_mode(ctx) == "send_back"
+    written = _own_words(ctx, text, ending)
     if send_back:
-        stated(ctx, messages, BRACED.sub(" ", text))
-    typed = bool(_typed(ctx, messages, text))
+        stated(ctx, messages, written)
+    typed = bool(_typed(ctx, messages, written))
     if ending not in TEXT:
         return _filled(text, ctx), typed
     shown = render(text, ctx.results, ctx.display)
@@ -196,12 +197,19 @@ def _figures_mode(ctx: RunContext) -> str:
     return mode
 
 
+def _own_words(ctx: RunContext, text: str, ending: str) -> str:
+    """A text without what held results fill in. In code other braces are code too, and a figure in them is typed."""
+    if ending in TEXT:
+        return BRACED.sub(" ", text)
+    return REFERENCE.sub(lambda m: m.group(0) if render(m.group(0), ctx.results, ctx.display).unresolved else " ", text)
+
+
 def _typed(ctx: RunContext, messages: list[Any], text: str) -> list[float]:
     """The figures a text types in, that are not the person's own."""
     rest = text
     for address in addresses_in(text):
         rest = rest.replace(address, " ")
-    return sorted(written_numbers(BRACED.sub(" ", rest), ctx.display) - allowed_numbers(ctx, messages, (), None))
+    return sorted(written_numbers(rest, ctx.display) - allowed_numbers(ctx, messages, (), None))
 
 
 def _filled(text: str, ctx: RunContext) -> str:
@@ -216,7 +224,7 @@ def _filled(text: str, ctx: RunContext) -> str:
 async def _written(folder: Folder, ctx: RunContext, file: str, text: str, *, typed: bool = False) -> Kept:
     data = text.encode()
     kept = await asyncio.to_thread(folder.write, folder.owner(ctx.principal), kept_as(
-        file, data, how="text", from_code=not typed, typed=typed, from_outside=bool(outside_sources(ctx)),
+        file, data, how="text", from_code=True, typed=typed, from_outside=bool(outside_sources(ctx)),
         **_writer(ctx)), data, read=_read_last(ctx, file))
     ctx.emit("folder.saved", path=kept.path, by=kept.by, how=kept.how)
     return kept

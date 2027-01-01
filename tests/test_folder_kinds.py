@@ -50,7 +50,7 @@ async def test_an_agent_whose_checks_let_typed_figures_through_writes_them_and_t
                                    "Saved.", checks={"figures": "log"})
     assert (await keystone.ask("Write the schedule", user=ANA)).text == "Saved."
     kept = await folder.get(ANA, "talk.md")
-    assert (kept.typed, kept.from_code) == (True, False)
+    assert (kept.typed, kept.from_code) == (True, True)
     assert "73 minutes" in folder.file(ANA, "talk.md").read_text()
     assert "not confirmed" in answers(model, "save_text")[0]
 
@@ -61,7 +61,7 @@ async def test_the_mark_stays_when_the_file_is_changed_later(tmp_path: Path) -> 
                                "Changed.", checks={"figures": "log"})
     await keystone.ask("Write it, then change it", user=ANA)
     kept = await folder.get(ANA, "talk.md")
-    assert (kept.typed, kept.from_code) == (True, False)
+    assert (kept.typed, kept.from_code) == (True, True)
     assert folder.file(ANA, "talk.md").read_text().startswith("The talk runs")
 
 
@@ -95,6 +95,37 @@ async def test_a_send_back_agent_still_refuses_typed_figures_and_keeps_markdown_
     assert answers(model, "save_text")[0].startswith("Not saved")
     assert answers(model, "save_text")[1].startswith("Not saved")
     assert await folder.list(ANA) == []
+
+
+@pytest.mark.parametrize(("file", "text"), [("a.json", '{"revenue": 120457}'), ("a.css", "a { width: 731px; }"),
+                                            ("a.js", "const fee = `${120457}`; const p9 = {p9.total731};")])
+async def test_a_figure_in_the_braces_of_code_is_a_typed_one(tmp_path: Path, file: str, text: str) -> None:
+    kinds = {"texts": [".md", ".json", ".css", ".js"]}
+    strict, folder, model = desk(tmp_path, call("save_text", file=file, text=text), "Done.", folder_config=kinds)
+    await strict.ask("Write it", user=ANA)
+    assert "not the person's own number" in answers(model, "save_text")[0]
+    assert await folder.list(ANA) == []
+    loose, folder, _ = desk(tmp_path, call("save_text", file=file, text=text), "Done.", checks={"figures": "log"},
+                            folder_config=kinds)
+    await loose.ask("Write it", user=ANA)
+    assert (await folder.get(ANA, file)).typed
+    assert folder.file(ANA, file).read_text() == text
+
+
+@pytest.mark.parametrize("file", ["talk.md", "talk.html"])
+async def test_a_typed_file_is_no_source_for_a_figure(tmp_path: Path, file: str) -> None:
+    kinds = {"texts": [".md", ".html"]}
+    writer, _, _ = desk(tmp_path, call("save_text", file=file, text="Revenue was 120457 euros."), "Done.",
+                        checks={"figures": "log"}, folder_config=kinds)
+    await writer.ask("Write it", user=ANA)
+    reader = Worker(name="reader", description="d", report="text", tools=["open_file", "calculate"])
+    model = ScriptedChatModel(script=[
+        call("open_file", file=file),
+        call("calculate", expression="120457 * 2", quoted_from="{f1.passages[0]}"), "I can't confirm it."])
+    keystone = Keystone([reader], models={"main": model}, entry="reader", root=tmp_path)
+    Folder(keystone, kinds)
+    await keystone.ask("Twice the revenue?", user=ANA)
+    assert "no source for a number" in answers(model, "calculate")[0]
 
 
 async def test_a_project_ending_is_written_and_read_as_it_stands(tmp_path: Path) -> None:
