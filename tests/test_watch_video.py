@@ -114,3 +114,20 @@ async def test_the_length_and_the_closed_sites_are_refused_before_anything_start
         await computers.watch(ANA, None, "https://example.com/v", 0)
     with pytest.raises(ComputerRefusedError):
         await computers.watch(ANA, None, "https://www.closed.example/v", 60)
+
+
+@pytest.mark.asyncio
+async def test_stop_is_not_held_up_by_the_recording_on_the_desk() -> None:
+    """A recording holds its desk for as long as it runs; Stop must get through meanwhile, to end it."""
+    computer = FakeComputer({"watch_stop": {"running": True}})
+    desk = Desk(computer, "chat")  # type: ignore[arg-type]
+    async with desk.lock:
+        assert await desk.stop_watch() is True
+    assert computer.asked == [("watch_stop", {"who": "chat"})]
+
+
+@pytest.mark.asyncio
+async def test_a_recording_that_broke_is_told_as_broken_when_the_engine_gets_it() -> None:
+    computer = FakeComputer({"watch": {"name": NAME, "bytes": 5, "seconds": 3.0, "stopped": "broken"}})
+    found = await Desk(computer, "chat").watch("https://example.com/video", 60)  # type: ignore[arg-type]
+    assert found.stopped == "broken"

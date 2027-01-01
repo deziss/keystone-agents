@@ -102,7 +102,8 @@ The person finds a dock on the screen with the browser, the files and a terminal
 
 The engine can record a video that a page plays: its main video is played with sound, and its picture and sound are written to a WebM file, in pieces as they come. The file is read from the computer in pieces and deleted there once read.
 
-- From Python: `await computers.watch(person, thread, url, length)` gives a `Recording` (its `name`, `bytes`, `seconds`, and `stopped`: `ended`, `time` or `size`); `computers.fetch(person, thread, recording)` gives its bytes in pieces.
+- From Python: `await computers.watch(person, thread, url, length)` gives a `Recording` (its `name`, `bytes`, `seconds`, and `stopped`); `computers.fetch(person, thread, recording)` gives its bytes in pieces; `computers.stop_watch(person, thread)` ends the recording going on in a chat, as the person's Stop does.
+- `stopped` says why it ended: `ended` (the video ended, began again, or went on to another one: a loop or a feed ends the recording where it starts again), `time` (the length was reached), `size` (400 MB), `asked` (Stop: what is there is kept), or `broken` (the video stood still for 30 seconds, or gave an error, after something was recorded: what was recorded is given). Nothing recorded, and the video stood still or gave an error: refused with the reason.
 - `length` is the most seconds it may take, at most 1800. Each recording is at most 400 MB; the browser's disk is memory. At 720p and the bitrate used, 30 minutes is about 380 MB.
 - One at a time for each computer.
 - Refused, with the reason: no video on the page; copy protection (encrypted media, the page has media keys); a video from another site that doesn't let its picture be read (no CORS); a captcha, or a page that asks for a sign-in (the person signs in by hand); a browser that won't play it with sound even after a click on the page; a browser that can't record WebM.

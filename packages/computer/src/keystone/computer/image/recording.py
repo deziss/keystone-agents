@@ -33,7 +33,8 @@ REASONS = {
     "format": "the browser can't record WebM here",
     "sign-in": "the page asks for a sign-in: the person signs in by hand in the browser first",
     "captcha": "a captcha asks for a human there: the person has to do it",
-    "failed": "the video stopped with an error",
+    "failed": "the video stopped with an error, before anything was recorded",
+    "stalled": "the video stood still for 30 seconds, before anything was recorded",
 }
 """What an agent is told when a recording does not happen, by the reason the page gave."""
 

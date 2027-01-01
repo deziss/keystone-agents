@@ -57,13 +57,16 @@ CHUNK = "keystoneChunk"
 SIGNED_OUT = """() => [...document.querySelectorAll('input[type=password]')].some(e => e.getClientRects().length > 0
   && getComputedStyle(e).visibility !== 'hidden')"""
 """A sign-in form the person can see: pages carry hidden password fields too."""
-RECORD = """async ({seconds, mime, video, audio}) => {
+STALL_MS = 30_000
+"""How long a video may stand still before the recording is given up."""
+RECORD = """async ({seconds, mime, video, audio, stall}) => {
   // The biggest video on the page that is on the screen: the main one. Its sound is not heard until we play it.
   const [best] = [...document.querySelectorAll('video')].map(v => [v, v.getBoundingClientRect()])
     .filter(([, r]) => r.width > 1 && r.height > 1).sort(([, a], [, b]) => b.width * b.height - a.width * a.height);
   if (!best) return {error: 'no video'};
   const v = best[0];
   if (v.mediaKeys) return {error: 'protected'};
+  const STALL = stall;
   let finish;
   const reason = new Promise(done => finish = done);
   // Captured from the element: where the site lets its picture out. Another site's video, with no CORS, throws here.
@@ -73,8 +76,28 @@ RECORD = """async ({seconds, mime, video, audio}) => {
   v.addEventListener('encrypted', () => finish('protected'));  // copy-protected: black pictures, nothing to keep
   v.addEventListener('ended', () => finish('ended'));
   v.addEventListener('error', () => finish('failed'));
+  // Reels loop, or a script starts them again: the recording is of one run, from its start, so it ends where it would
+  // begin again. Going on to another video (a feed) ends it as well.
+  v.loop = false;
+  if (v.seekable.length && v.currentTime > 0.5) v.currentTime = 0;
+  let from = '';  // the source it plays, once it has started: before that there is none to compare with
+  v.addEventListener('emptied', () => { if (from) finish('ended'); });  // a new source is loaded: the feed goes on
+  let last = v.currentTime, moved = Date.now();
+  const watch = setInterval(() => {
+    const now = v.currentTime;
+    if (from && v.currentSrc !== from) return finish('ended');
+    if (now < last - 0.5 || (last > 1 && now < 0.25)) return finish('ended');  // jumped back to the start
+    if (Number.isFinite(v.duration) && now >= v.duration - 0.25) return finish('ended');
+    if (now !== last) { last = now; moved = Date.now(); }
+    else if (Date.now() - moved > STALL) return finish('stalled');
+  }, 250);
+  window.__keystoneStop = finish;  // what the engine calls when the person presses Stop
   v.muted = false;  // the person hears it too; a muted element's sound is still captured, so this is only for them
-  try { await v.play(); } catch (e) { return {error: e.name === 'NotAllowedError' ? 'sound' : 'start'}; }
+  try { await v.play(); } catch (e) {
+    clearInterval(watch);
+    return {error: e.name === 'NotAllowedError' ? 'sound' : 'start'};
+  }
+  from = v.currentSrc;
   const blob = data => new Promise((done, failed) => {
     const reader = new FileReader();
     reader.onload = () => done(reader.result.slice(reader.result.indexOf('base64,') + 7));  // the type has a comma too
@@ -96,6 +119,8 @@ RECORD = """async ({seconds, mime, video, audio}) => {
   const timer = setTimeout(() => finish('time'), seconds * 1000);
   const why = await reason;
   clearTimeout(timer);
+  clearInterval(watch);
+  window.__keystoneStop = null;
   if (rec.state !== 'inactive') rec.stop();
   await stopped;
   await pieces;
@@ -581,7 +606,7 @@ class Desk:
         path = recording.new_file(HOME)
         self._sink = Sink(path)
         options = {"seconds": seconds, "mime": recording.MIME, "video": recording.VIDEO_BITS,
-                   "audio": recording.AUDIO_BITS}
+                   "audio": recording.AUDIO_BITS, "stall": STALL_MS}
         try:
             found = await page.evaluate(RECORD, options)
             if found.get("error") == "sound":  # the browser wants a gesture first: our click on the picture is one
@@ -591,11 +616,16 @@ class Desk:
                     found = await page.evaluate(RECORD, options)
             sink, self._sink = self._sink, None
             sink.file.close()
-            if found.get("error") or found.get("protected") or found.get("why") == "protected":
+            why = found.get("why")
+            if found.get("error") or found.get("protected") or why == "protected":
                 path.unlink(missing_ok=True)
                 raise Refused(recording.REASONS[found.get("error") or "protected"])
-            return {"name": path.name, "bytes": sink.bytes, "seconds": round(found["seconds"], 1),
-                    "stopped": found["why"]}
+            if why in ("failed", "stalled"):
+                if sink.bytes == 0:  # nothing of it to give
+                    path.unlink(missing_ok=True)
+                    raise Refused(recording.REASONS[why])
+                why = "broken"  # what was recorded is given, and says that it stopped short
+            return {"name": path.name, "bytes": sink.bytes, "seconds": round(found["seconds"], 1), "stopped": why}
         except Refused:
             raise
         except Exception as exc:
@@ -605,6 +635,18 @@ class Desk:
             if self._sink is not None:
                 self._sink.file.close()
                 self._sink = None
+
+    async def stop_recording(self) -> dict[str, Any]:
+        """Ends a recording that is going on here, as the person asks: what is there is kept. Not waiting for the desk:
+        the recording holds it."""
+        if self.page is None:
+            return {"running": False}
+        try:
+            running = await self.page.evaluate("() => { const stop = window.__keystoneStop; if (!stop) return false;"
+                                               " stop('asked'); return true; }")
+        except Exception:  # a page that went away has nothing to stop
+            running = False
+        return {"running": bool(running)}
 
     async def _piece(self, data: str) -> bool:
         """A piece of the recording from the page; False: it is too big, and it ends there."""

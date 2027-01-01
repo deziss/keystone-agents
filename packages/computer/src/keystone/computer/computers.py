@@ -192,7 +192,9 @@ class Recording:
     bytes: int
     seconds: float
     stopped: str
-    """Why it ended: `ended` (the video ended), `time` (the length was reached), `size` (the most bytes)."""
+    """Why it ended: `ended` (the video ended, or began again, or went on to another), `time` (the length was reached),
+    `size` (the most bytes), `asked` (the person pressed Stop: what was there is kept), or `broken` (the video stood
+    still for 30 seconds, or gave an error, after something was recorded: what was recorded is given)."""
 
 
 @dataclass(eq=False)
@@ -240,6 +242,12 @@ class Desk:
         finally:
             computer.recording = False
         return Recording(str(found["name"]), int(found["bytes"]), float(found["seconds"]), str(found["stopped"]))
+
+    async def stop_watch(self) -> bool:
+        """Ends the recording going on here, as the person asks (Stop): what is there is kept, `asked`. Not waiting for
+        the desk, which the recording holds. False: nothing was being recorded."""
+        answer = await self.computer.ask("watch_stop", who=self.chat or "")
+        return bool(answer.get("running"))
 
     async def fetch(self, recording: Recording) -> AsyncIterator[bytes]:
         """The recording in pieces, as they are read from the computer. It is deleted there once read, or given up."""
@@ -509,6 +517,13 @@ class Computers:
             raise ComputerRefusedError(f"{host_of(url)} is closed to agents here")
         computer = await self.ready(person, thread)
         return await computer.desk(thread).watch(url, length)
+
+    async def stop_watch(self, person: Principal, thread: str | None) -> bool:
+        """Stop the recording going on in a chat of the person's computer: see `Desk.stop_watch`."""
+        computer = self.of(person, thread)
+        if computer is None or not computer.running:
+            return False
+        return await computer.desk(thread).stop_watch()
 
     async def fetch(self, person: Principal, thread: str | None, recording: Recording) -> AsyncIterator[bytes]:
         """The recording, in pieces, from the person's computer: see `Desk.fetch`."""

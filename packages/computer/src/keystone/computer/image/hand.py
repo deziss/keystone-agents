@@ -58,6 +58,8 @@ class Hand:
         self.browser.way = asked.pop("way", None) or self.browser.way
         if do in ON_FILES:
             return dict(await getattr(self, f"do_{do}")(**asked))
+        if do == "watch_stop":  # not waiting for the page: the recording on it is what it ends
+            return await self.browser.desk(who).stop_recording()
         if do == "glance":
             return {"picture": base64.b64encode(await self.browser.desk(who).glance()).decode()}
         if do in ON_A_PAGE and not asked.get("screen"):
