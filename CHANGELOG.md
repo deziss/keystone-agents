@@ -4,6 +4,7 @@
 
 The first version. What it can do: [README](README.md). How to use it: [documentation](documentation/README.md).
 
+- `make_media` makes pictures, video, voice, music and sound with fal or an OpenAI-compatible speech server (`media:`). Nothing is sent before a yes, each time, with the whole prompt and fal's price estimate; a job is sent once and never again by itself; results are checked by their address, redirects, size and first bytes. Without a kind that can be made the tool is not given, and nothing complains.
 - `save_text` and `change_text` write typed figures where the agent's `figures` check is `log` or `off`; such a file is marked as typed and not confirmed, keeps the mark, and is no source for a figure. `folder.texts` adds endings such as `.html`, `.sql` or `.py`; `open_file` reads them as they stand, and braces in code are kept unless they name a held result.
 - Team skills: `/skills/shared` keeps skills for the whole team, given to each agent that names one in `skills:` from its next question on, on every server that shares the database (migration 0031). A person's own skill of the same name wins for that person. `GET /agents/specs` carries each agent's `labels`.
 - `GET /agents/parts` tells an editor what an agent written over HTTP may name: models, tools, MCP servers with their tools, skills, collections and members.

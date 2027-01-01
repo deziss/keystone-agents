@@ -66,6 +66,7 @@ Each is on unless you turn it off, for the app or for one agent.
 | `judges` | true · false | `true` | models that grade a share of the answers |
 | `chat_apps` | true · false | `true` | talking to the agents from a chat app |
 | `folder` | true · false | `true` | a folder of files that all agents of a person share |
+| `media` | true · false | `true` | pictures, video, voice, music and sound, made by providers |
 | `web` | true · false | `true` | web search and pages |
 | `files` | true · false | `true` | attached files |
 | `ask_user` | true · false | `true` | asking the person |
@@ -467,6 +468,25 @@ Evals: `keystone eval` runs cases against the project's agents.
 | `read.seconds` | number | `60` | time for one file |
 | `read.memory_mb` | whole number | `2048` | memory for one file |
 | `texts` | list of text | `[".md", ".txt"]` | endings of the texts `save_text` may write, such as .md, .html or .sql; they are read as they stand. Never .csv or a binary file |
+
+## media
+
+| Setting | Takes | Default | Meaning |
+|---|---|---|---|
+| `providers` | settings by name |  | services, by name |
+| `providers.<name>.kind` | `fal` · `openai` | required | fal's queue, or an OpenAI-compatible speech server |
+| `providers.<name>.api_key` | secret text |  | its key; an empty one is no key |
+| `providers.<name>.base_url` | text |  | an OpenAI-compatible server's address, such as http://speech:8000/v1 |
+| `providers.<name>.hosts` | list of text | `["fal.media"]` | where a provider's results may be fetched from: these hosts and their subdomains, and only over https |
+| `kinds` | settings by name |  | what makes each kind: picture, video, voice, music, sound |
+| `kinds.<name>.provider` | text | required | a provider of `media.providers` |
+| `kinds.<name>.model` | text | required | the model's endpoint id, as the provider names it |
+| `kinds.<name>.edit_model` | text |  | a picture made from a picture |
+| `kinds.<name>.image_model` | text |  | a video made from a picture |
+| `kinds.<name>.voice` | text |  | the voice of a voice, when the person names none |
+| `kinds.<name>.fields` | map |  | this model's name for one of ours: `{prompt: text}`; for a model that names things otherwise |
+| `max_bytes` | whole number | `200000000` | size of one result; a larger one is refused |
+| `wait_seconds` | whole number | `900` | how long a job is waited for, then left |
 
 ## improve
 

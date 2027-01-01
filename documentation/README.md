@@ -38,6 +38,7 @@ keystone-agents is a Python library for agents whose answers can be checked: the
 - [Limits for each person](limits.md): requests a minute, and questions at once.
 - [Keeping a question in bounds and on its aim](bounds-and-aim.md): what a question costs, limits, an advisor, a rubric, a check of what sources are cited for.
 - [A folder for each person](folder.md): files that all their agents share, and figures that keep their source.
+- [Pictures, video, voice, music and sound](media.md): made by providers you name, after a yes each time.
 - [To-do lists](todos.md): what agents suggest and people decide, and everything that waits for a person in one list.
 - [Standing rules](rules.md): what agents may do without asking, must ask about, or never do, set by each person.
 - [An agent's own computer](computer.md): a browser, a terminal and a screen, in a container or on a server you give; watched and taken over.

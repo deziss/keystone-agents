@@ -48,6 +48,7 @@ An agent has these only when you name them, and each has a page of its own:
 | `open_screen` | Opens a place of your app that the person asks for ([more](assistant.md#it-knows-what-is-open)) |
 | `add_todo`, `todos`, `report_todo`, `change_todo` | [To-do lists](todos.md) |
 | `save_data`, `save_text`, `change_text`, `open_file`, `list_files` | [A folder for each person](folder.md) |
+| `make_media` | [Pictures, video, voice, music and sound](media.md), after a yes each time |
 
 `memory:` brings `remember_meaning`, `recall_chats` and others ([Memory](memory.md)), and `computer:` the browser, terminal and screen ([An agent's own computer](computer.md)).
 

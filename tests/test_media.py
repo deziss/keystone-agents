@@ -341,3 +341,12 @@ def test_a_long_text_is_cut_at_sentence_ends() -> None:
 
 def _unused(*_: Callable[..., Any]) -> None:
     return None
+
+
+async def test_the_tool_is_given_only_where_a_kind_can_be_made(tmp_path: Any) -> None:
+    keystone, _, _, _, _ = desk(tmp_path)
+    given = [t.name for t in keystone.builder.tools_for(keystone.agents["desk"])]
+    assert "make_media" in given
+    unkeyed = {"providers": {"fal": {"kind": "fal"}}, "kinds": {"picture": {"provider": "fal", "model": "m"}}}
+    keystone, _, _, _, _ = desk(tmp_path / "unkeyed", config=unkeyed)
+    assert "make_media" not in [t.name for t in keystone.builder.tools_for(keystone.agents["desk"])]
