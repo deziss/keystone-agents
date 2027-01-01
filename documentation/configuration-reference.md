@@ -727,7 +727,7 @@ How agents learn from their mistakes: `keystone improve`.
 | `docker` | settings |  | how the container is run |
 | `docker.binary` | text | `docker` | `docker`, or `podman` |
 | `docker.runtime` | text |  | `runsc` (gVisor) puts a second kernel between the code and the host: use it when people outside your team can reach the agent |
-| `docker.image` | text | `keystone-computer:2` | made by `keystone computer build`, or your own made from it |
+| `docker.image` | text | `keystone-computer:3` | made by `keystone computer build`, or your own made from it |
 | `docker.cpus` | number | `2` | processor cores |
 | `docker.memory_mb` | whole number | `4096` | memory; a browser needs one or two thousand |
 | `docker.processes` | whole number | `1024` | processes and threads |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote, quote_plus
 
+import recording
 from screen import DOCK, HEIGHT, WIDTH, Refused, mouse, run
 
 HOME = Path(os.environ.get("HOME", "/home/agent"))
@@ -49,6 +51,57 @@ WAITS_S = 20
 UNSEEN = "size=invisible"
 """In the address of one that only watches, and asks nothing."""
 IN_FRAME = "e => e && e.tagName === 'IFRAME' ? e.src : ''"
+CHUNK = "keystoneChunk"
+"""The name, in a page, of what hands a piece of a recording to us."""
+SIGN_IN = "input[type=password]"
+RECORD = """async ({seconds, mime, video, audio}) => {
+  // The biggest video on the page that is on the screen: the main one. Its sound is not heard until we play it.
+  const [best] = [...document.querySelectorAll('video')].map(v => [v, v.getBoundingClientRect()])
+    .filter(([, r]) => r.width > 1 && r.height > 1).sort(([, a], [, b]) => b.width * b.height - a.width * a.height);
+  if (!best) return {error: 'no video'};
+  const v = best[0];
+  if (v.mediaKeys) return {error: 'protected'};
+  let finish;
+  const reason = new Promise(done => finish = done);
+  // Captured from the element: where the site lets its picture out. Another site's video, with no CORS, throws here.
+  let stream;
+  try { stream = v.captureStream(); } catch (e) { return {error: 'origin'}; }
+  if (!window.MediaRecorder || !MediaRecorder.isTypeSupported(mime)) return {error: 'format'};
+  v.addEventListener('encrypted', () => finish('protected'));  // copy-protected: black pictures, nothing to keep
+  v.addEventListener('ended', () => finish('ended'));
+  v.addEventListener('error', () => finish('failed'));
+  v.muted = false;  // the person hears it too; a muted element's sound is still captured, so this is only for them
+  try { await v.play(); } catch (e) { return {error: e.name === 'NotAllowedError' ? 'sound' : 'start'}; }
+  const blob = data => new Promise((done, failed) => {
+    const reader = new FileReader();
+    reader.onload = () => done(reader.result.slice(reader.result.indexOf('base64,') + 7));  // the type has a comma too
+    reader.onerror = failed;
+    reader.readAsDataURL(data);
+  });
+  const rec = new MediaRecorder(stream, {mimeType: mime, videoBitsPerSecond: video, audioBitsPerSecond: audio});
+  let pieces = Promise.resolve();
+  // Each piece goes to the engine as it comes, in order; a `false` from there ends the recording (too big).
+  rec.ondataavailable = e => {
+    if (!e.data.size) return;
+    pieces = pieces.then(async () => {
+      if (!(await window.keystoneChunk(await blob(e.data)))) finish('size');
+    });
+  };
+  rec.onerror = () => finish('failed');
+  const stopped = new Promise(done => rec.onstop = done);
+  rec.start(1000);
+  const timer = setTimeout(() => finish('time'), seconds * 1000);
+  const why = await reason;
+  clearTimeout(timer);
+  if (rec.state !== 'inactive') rec.stop();
+  await stopped;
+  await pieces;
+  v.pause();
+  return {why, seconds: v.currentTime, protected: !!v.mediaKeys};
+}"""
+VIDEO_BOX = """() => { const v = [...document.querySelectorAll('video')].map(v => [v, v.getBoundingClientRect()])
+  .filter(([, r]) => r.width > 1 && r.height > 1).sort(([, a], [, b]) => b.width * b.height - a.width * a.height)[0];
+  if (!v) return null; const r = v[1]; return [r.x + r.width / 2, r.y + r.height / 2]; }"""
 
 UNDER = """([x, y]) => {
   const left = screenX + (outerWidth - innerWidth) / 2, top = screenY + outerHeight - innerHeight;
@@ -262,6 +315,14 @@ class Browser:
             desk.page = None
 
 
+class Sink:
+    """The file a recording is written to, and how much of it is there."""
+
+    def __init__(self, path: Path) -> None:
+        self.file = path.open("wb")
+        self.bytes = 0
+
+
 class Desk:
     """The place of one chat in the browser: its tabs, of which `page` is the one it works on."""
 
@@ -271,6 +332,7 @@ class Desk:
         self.saved: list[str] = []
         self.lock = asyncio.Lock()
         self.used = 0.0
+        self._sink: Sink | None = None
 
     async def open(self) -> Any:
         self.used = time.monotonic()
@@ -442,3 +504,56 @@ class Desk:
         field = self.at(ref)
         await field.evaluate("e => { e.style.setProperty('-webkit-text-security', 'disc', 'important') }")
         await field.fill(value)
+
+    async def record(self, seconds: float) -> dict[str, Any]:
+        """Play the main video of the page and keep its picture and sound, as WebM, until it ends or `seconds` pass. The
+        pieces are written as they come, so that nothing of a long video waits in memory. Nothing is done to get round
+        copy protection, a captcha or a sign-in: each of them stops the recording with a reason."""
+        page = await self.open()
+        await self.settle()
+        if await self._captchas():
+            raise Refused(recording.REASONS["captcha"])
+        if await page.evaluate(f"!!document.querySelector({json.dumps(SIGN_IN)})"):
+            raise Refused(recording.REASONS["sign-in"])
+        if not getattr(page, "_recording", False):
+            await page.expose_function(CHUNK, self._piece)
+            page._recording = True
+        path = recording.new_file(HOME)
+        self._sink = Sink(path)
+        options = {"seconds": seconds, "mime": recording.MIME, "video": recording.VIDEO_BITS,
+                   "audio": recording.AUDIO_BITS}
+        try:
+            found = await page.evaluate(RECORD, options)
+            if found.get("error") == "sound":  # the browser wants a gesture first: our click on the picture is one
+                spot = await page.evaluate(VIDEO_BOX)
+                if spot is not None:
+                    await page.mouse.click(*spot)
+                    found = await page.evaluate(RECORD, options)
+            sink, self._sink = self._sink, None
+            sink.file.close()
+            if found.get("error") or found.get("protected") or found.get("why") == "protected":
+                path.unlink(missing_ok=True)
+                raise Refused(recording.REASONS[found.get("error") or "protected"])
+            return {"name": path.name, "bytes": sink.bytes, "seconds": round(found["seconds"], 1),
+                    "stopped": found["why"]}
+        except Refused:
+            raise
+        except Exception as exc:
+            path.unlink(missing_ok=True)
+            raise Refused(f"{recording.REASONS['start']}: {str(exc).splitlines()[0][:200]}") from None
+        finally:
+            if self._sink is not None:
+                self._sink.file.close()
+                self._sink = None
+
+    async def _piece(self, data: str) -> bool:
+        """A piece of the recording from the page; False: it is too big, and it ends there."""
+        sink = self._sink
+        if sink is None:
+            return False
+        piece = base64.b64decode(data)
+        if sink.bytes + len(piece) > recording.MOST_BYTES:
+            return False
+        sink.file.write(piece)
+        sink.bytes += len(piece)
+        return True

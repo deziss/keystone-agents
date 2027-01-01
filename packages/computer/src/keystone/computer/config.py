@@ -13,7 +13,7 @@ from keystone.core.containers import DockerConfig
 from keystone.core.plugins import ImplSpec
 from keystone.core.strict import Strict
 
-IMAGE = "keystone-computer:2"
+IMAGE = "keystone-computer:3"
 
 
 class ContainerConfig(DockerConfig):

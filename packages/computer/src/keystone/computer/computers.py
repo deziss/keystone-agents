@@ -11,7 +11,7 @@ import logging
 import re
 import shutil
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import takewhile
@@ -23,7 +23,7 @@ from keystone.computer.machine import ComputerError, ComputerRefusedError, Docke
 from keystone.computer.net import Net, join, kept_word
 from keystone.computer.ready import ReadyMachine, places
 from keystone.computer.ssh import SshMachine
-from keystone.core.addresses import host_of
+from keystone.core.addresses import host_of, on_site
 from keystone.core.errors import KeystoneError
 from keystone.core.plugins import build_impl
 from keystone.core.principal import ANONYMOUS, Principal
@@ -31,6 +31,10 @@ from keystone.core.principal import ANONYMOUS, Principal
 log = logging.getLogger("keystone.computer")
 LOOK_EVERY_S = 30.0
 READ_S = 3.0
+WATCH_S = 1_800
+"""The longest a video is recorded: half an hour."""
+WATCH_MARGIN_S = 120
+"""What a recording may take beyond its length, to load the page and to write the file."""
 """How long a terminal that can't be used says so."""
 LEFT_ALONE_S = 60.0
 """A computer used or watched so lately is taken from nobody for somebody else."""
@@ -90,6 +94,8 @@ class Computer:
     on_hand: list[Callable[[Computer, Hand], Awaitable[None]]] = field(default_factory=list)
     """Called before it changes hands, with whom it goes to."""
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    recording: bool = False
+    """A video of this computer is being recorded now: one at a time."""
     running: bool = False
     asking: int = 0
     """How many requests are going on."""
@@ -170,6 +176,17 @@ class Computer:
         return found
 
 
+@dataclass(frozen=True)
+class Recording:
+    """A video that was recorded on a computer, as WebM, until it was read: `fetch` gives it in pieces."""
+
+    name: str
+    bytes: int
+    seconds: float
+    stopped: str
+    """Why it ended: `ended` (the video ended), `time` (the length was reached), `size` (the most bytes)."""
+
+
 @dataclass(eq=False)
 class Desk:
     """The place of one chat on a computer: a page of its own in the browser, whose sign-ins and files all share."""
@@ -202,6 +219,33 @@ class Desk:
         if not site or host_of(url) != site:
             raise ComputerRefusedError(f"the page is no longer on {site or 'that site'}: nothing was typed")
         await self.ask("secret", ref=ref, value=value, for_person=True)
+
+    async def watch(self, url: str, length: float) -> Recording:
+        """Open the page, play its main video with sound and record picture and sound, until it ends or `length` seconds
+        have passed. Only one at a time for each computer."""
+        computer = self.computer
+        if computer.recording:
+            raise ComputerRefusedError("a video is being recorded on this computer already: wait until it is done")
+        computer.recording = True
+        try:
+            found = await self.ask("watch", url=url, length=length, seconds=length + WATCH_MARGIN_S)
+        finally:
+            computer.recording = False
+        return Recording(str(found["name"]), int(found["bytes"]), float(found["seconds"]), str(found["stopped"]))
+
+    async def fetch(self, recording: Recording) -> AsyncIterator[bytes]:
+        """The recording in pieces, as they are read from the computer. It is deleted there once read, or given up."""
+        offset = 0
+        try:
+            while True:
+                piece = base64.b64decode((await self.computer.ask("read", name=recording.name, offset=offset))["data"])
+                if not piece:
+                    return
+                yield piece
+                offset += len(piece)
+        finally:
+            with contextlib.suppress(KeystoneError):  # the place may have been given back meanwhile
+                await self.computer.ask("drop", name=recording.name)
 
     def element(self, ref: str | None) -> tuple[str, str]:
         """What a `ref` of the page is, and what it is called: ("button", "Book it")."""
@@ -377,6 +421,22 @@ class Computers:
                     await self.stop(one)
                 except Exception:
                     log.exception("a computer could not be stopped")
+
+    async def watch(self, person: Principal, thread: str | None, url: str, length: float) -> Recording:
+        """Record the main video of a page on the person's computer, for `length` seconds at most (`WATCH_S`). The sites
+        closed to agents stay closed; the address rules of `net.py` still apply to each address the browser reaches."""
+        if not 0 < length <= WATCH_S:
+            raise ComputerRefusedError(f"a video is recorded for {WATCH_S // 60} minutes at most")
+        if on_site(url, self.blocked):
+            raise ComputerRefusedError(f"{host_of(url)} is closed to agents here")
+        computer = await self.ready(person, thread)
+        return await computer.desk(thread).watch(url, length)
+
+    async def fetch(self, person: Principal, thread: str | None, recording: Recording) -> AsyncIterator[bytes]:
+        """The recording, in pieces, from the person's computer: see `Desk.fetch`."""
+        computer = await self.ready(person, thread)
+        async for piece in computer.desk(thread).fetch(recording):
+            yield piece
 
     async def close(self) -> None:
         """Stop those this process started. Their files stay."""

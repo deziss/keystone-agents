@@ -118,7 +118,7 @@ It has no network of its own: everything goes through keystone, which refuses pr
 
 - It shares the kernel with the server, and the browser runs without its own sandbox. When people outside your team can reach the agent, set `docker: {runtime: runsc}` (gVisor), and keep it at its [latest release](https://github.com/google/gvisor/releases): in December 2026 researchers reported a way out of its autumn releases, closed by their account in `release-20261130.0` ([note](https://labs.cloudsecurityalliance.org/research/csa-research-note-gvisor-sandbox-escape-agent-isolation-2026/); gVisor has published no advisory).
 - Its disk has no limit.
-- To add programs, make your own image `FROM keystone-computer:2` and name it in `docker.image`.
+- To add programs, make your own image `FROM keystone-computer:3` and name it in `docker.image`.
 
 ### Containers that stand ready
 
