@@ -10,9 +10,10 @@ import pytest
 from langchain_core.messages import ToolMessage
 
 from keystone.agents import Keystone
-from keystone.agents.library import team_names
+from keystone.agents.library import skill_folders, team_names
+from keystone.core.errors import ConfigError
 from keystone.core.principal import Principal
-from keystone.core.specs import Worker
+from keystone.core.specs import Orchestrator, Worker
 from keystone.models.scripted import ScriptedChatModel, call
 from keystone.server import create_app
 from keystone.server.config import ServerConfig
@@ -76,6 +77,7 @@ async def test_a_person_s_own_skill_of_the_same_name_wins_for_that_person() -> N
     (answer,) = tool_texts(model)
     assert "My way: the visitors last." in answer
     assert RUNBOOK not in answer
+    assert "- runbook: When they ask for my way" in told(model)
 
 
 async def test_a_skill_that_is_off_or_gone_does_not_break_the_agent() -> None:
@@ -93,9 +95,48 @@ async def test_a_skill_that_is_off_or_gone_does_not_break_the_agent() -> None:
 async def test_saving_an_agent_that_names_a_skill_that_exists_nowhere_is_refused() -> None:
     keystone, _ = project(["unused"])
     missing = WORKER.model_copy(update={"skills": ["nowhere"]})
-    assert [p.code for p in await keystone.problems_with(missing)] == ["skills.unknown"]
+    assert [(p.code, p.severity) for p in await keystone.problems_with(missing)] == [("skills.unknown", "error")]
     with pytest.raises(Exception, match=r"not saved"):
         await keystone.update(missing)
+
+
+async def test_an_agent_whose_skill_was_deleted_can_still_be_changed() -> None:
+    keystone, _ = project(["unused"])
+    reworded = WORKER.model_copy(update={"description": "Answers everybody"})
+    assert [(p.code, p.severity) for p in await keystone.problems_with(reworded)] == [("skills.unknown", "warning")]
+    await keystone.update(reworded)
+    assert keystone.agents["desk"].description == "Answers everybody"
+
+
+async def test_an_agent_that_names_a_skill_that_is_off_can_be_saved() -> None:
+    keystone, _ = project(["unused"])
+    await keystone.service("skills", Skills).team_add(PERSON, "product", "What we sell", "Fill in", on=False)
+    await keystone.update(WORKER.model_copy(update={"skills": ["product"]}))
+    assert keystone.agents["desk"].skills == ["product"]
+
+
+async def test_a_path_that_leads_nowhere_is_an_error_of_the_files() -> None:
+    lost = WORKER.model_copy(update={"skills": ["./skills/gone"]})
+    with pytest.raises(ConfigError, match="no skill"):
+        skill_folders(lost, None, Path())
+
+
+async def test_a_lead_and_its_member_are_told_each_of_their_own_team_skills() -> None:
+    lead = Orchestrator(name="desk", description="Leads", members=["clerk"], skills=["planning"], planning="off",
+                        answer="text")
+    clerk = Worker(name="clerk", description="Looks things up", report="text", skills=["runbook"])
+    keystone, model = project([call("delegate", member="clerk", need="Look it up"), "Found.", "Done."],
+                              agents=[lead, clerk])
+    skills: Skills = keystone.service("skills", Skills)
+    await skills.team_add(PERSON, "planning", "When work is given out", "Ask one at a time.")
+    await skills.team_add(PERSON, "runbook", "When a figure is asked for", RUNBOOK)
+
+    await keystone.ask("How many?", user=PERSON)
+    asked, member = ("\n".join(str(m.content) for m in seen) for seen in model.seen[:2])
+    assert "- planning:" in asked
+    assert "- runbook:" not in asked
+    assert "- runbook:" in member
+    assert "- planning:" not in member
 
 
 def test_a_name_of_the_files_is_not_a_team_skill() -> None:

@@ -67,8 +67,9 @@ skill is not their own words, so a figure in it is not theirs to use.
   whether or not it names `skill` itself. Each member of a team has its own `skills:`: it sees its own, not its lead's.
 - The tool's answer says it is the team's way of doing this kind of work, that what the person asks now wins, and that
   it never stands for a person's yes to an action.
-- **Saving** an agent that names a skill that exists nowhere is refused. One that is deleted, or is off, does not break
-  the agent: it runs without that skill, and the editor is shown a warning that names it.
+- **Saving** an agent that newly names a skill that exists nowhere is refused. One that was deleted since, or is off,
+  does not break the agent: it runs without that skill, can still be changed, and the editor is shown a warning that
+  names it. For a name in your files, `keystone check` warns when no file has that skill.
 - Each change is checked against the revision it was read at. A `PATCH` or `DELETE` with an old revision is a 409.
 
 | Route | Who | What it does |

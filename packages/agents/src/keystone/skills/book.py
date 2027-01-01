@@ -74,8 +74,8 @@ class Skills:
         keystone.on_run.append(self._note)
         keystone.builder.notes_of_tools[SKILL] = self._told
         keystone.builder.notes.append(self._told_team)
-        keystone.before_save.append(self._saving)
-        keystone.checks.append(self._checking)
+        keystone.before_save.append(self._named)
+        keystone.checks.append(self._named)
         for tool in skill_tools(self):
             keystone.builder.defined_tools.setdefault(tool.name, tool)
         keystone.builder.forget()
@@ -181,7 +181,8 @@ class Skills:
         before = await self._team_one(name)
         if before.revision != revision:
             raise self._changed(name)
-        said = self.team_checked(name=name, when=when or before.when, text=text or before.text,
+        said = self.team_checked(name=name, when=before.when if when is None else when,
+                                 text=before.text if text is None else text,
                                  source=source if source_given else before.source)
         updated = before.model_copy(update=said | {"on": before.on if on is None else on, "changed_at": utcnow(),
                                                    "changed_by": person.user_id})
@@ -203,9 +204,9 @@ class Skills:
     def _changed(name: str) -> TeamSkillConflict:
         return TeamSkillConflict(f"the team skill “{name}” was changed meanwhile", fix="read it again, then change it")
 
-    async def _named(self, spec: AgentSpec, *, saving: bool) -> list[Problem]:
-        """The team skills an agent names that are missing or off. Missing is a reason to refuse a save, and otherwise
-        a warning: the agent then runs without it."""
+    async def _named(self, spec: AgentSpec) -> list[Problem]:
+        """The team skills an agent names that are missing or off. Naming one that isn't there is refused. Where the
+        agent names it already, somebody deleted it since: that is a warning, and the agent runs without it."""
         if not self.keystone.features.skills:
             return []
         builder = self.keystone.builder
@@ -213,25 +214,23 @@ class Skills:
         if not names:
             return []
         stored = {s.name: s for s in await self.team_all()}
+        now = self.keystone.agents.get(spec.name)
+        had = set(now.skills) if now is not None else set()
         where = Location(path=f"agents.{spec.name}.skills")
         found = []
         for name in names:
             if (skill := stored.get(name)) is None:
+                gone = name in had
                 found.append(Problem(
-                    code="skills.unknown", severity="error" if saving else "warning",
-                    message=f"{spec.name}: there is no skill '{name}'" + ("" if saving else ", so it runs without it"),
-                    fix="name a skill of the pack, a folder with a SKILL.md, or one the team shares", location=where))
+                    code="skills.unknown", severity="warning" if gone else "error", location=where,
+                    message=f"{spec.name}: there is no skill '{name}'" + (", so it runs without it" if gone else ""),
+                    fix="take it out of `skills:`" if gone else "name a skill of the pack, a folder with a SKILL.md, "
+                                                                "or one the team shares"))
             elif not skill.on:
                 found.append(Problem(code="skills.off", severity="warning", location=where,
                                      message=f"{spec.name}: the team skill '{name}' is off, so it runs without it",
                                      fix="turn it on, or take it out of `skills:`"))
         return found
-
-    async def _saving(self, spec: AgentSpec) -> list[Problem]:
-        return await self._named(spec, saving=True)
-
-    async def _checking(self, spec: AgentSpec) -> list[Problem]:
-        return await self._named(spec, saving=False)
 
     # a run
 
@@ -272,17 +271,18 @@ class Skills:
 
     def _told_team(self, ctx: RunContext, question: str, state: dict[str, Any]) -> str | None:
         """The team's skills this agent names, told to it whether or not it names the tool: it has the tool for them.
-        A person's own skill of the same name wins, so it is not told here."""
+        A person's own skill of the same name stands in its place, with what they say of it."""
         spec: AgentSpec | None = ctx.service("spec")
         team: dict[str, TeamSkill] = ctx.service(TEAM) or {}
         if spec is None or not team:
             return None
-        there = {s.name for s in ctx.service(THERE) or []}
-        shown = [team[n] for n in spec.skills if n in team and n not in there]
+        own: dict[str, Skill] = {s.name.casefold(): s for s in ctx.service(THERE) or []}
+        told = set(own) if SKILL in spec.tool_names() else set()  # those of the person stand in `_told` already
+        shown = [own.get(n) or team[n] for n in spec.skills if n in team and n not in told]
         if not shown:
             return None
         return "\n".join([
-            f"The team has ways of doing some work. When one of these fits the question, open it with `{SKILL}` "
+            f"There are set ways of doing some work here. When one of these fits the question, open it with `{SKILL}` "
             "before you begin, and follow it.", *(f"- {s.name}: {s.when}" for s in shown)])
 
 
