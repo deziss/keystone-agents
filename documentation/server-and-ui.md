@@ -173,7 +173,7 @@ What an event holds is in `value.data`. `value` also names the `type`, the `agen
 | `answer.refused`, `report.refused` | the checks sent a draft back | `problems`, `attempt` |
 | `answer.accepted`, `report.accepted` | a draft passed, or went out with flags | `flags`, `attempts` |
 | `answer.sent_back` | sent beside `answer.refused` when the agent ends in plain text; show one of the two | `target`, `problems` (how many), `attempt` |
-| `answer.addresses_removed` | web addresses that nobody gave were taken out | `count` |
+| `answer.addresses_removed` | web addresses that nobody gave, and tags that load something, were taken out | `count` |
 | `steer.received`, `steer.delivered` | a message came in; an agent read it | `id`, `text`, `target`; `ids`, `count` |
 | `answer_now.asked` | the person wants the answer now | nothing |
 | `artifact.started`, `artifact.made` | a file is being made; it is there | `kind`, `title`; `artifact` |

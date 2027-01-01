@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel
 
+from keystone.core.code import blocks_in, by_part
 from keystone.core.references import cited_results, resolve, rests_on
 from keystone.core.results import Results
 from keystone.core.specparts import CheckMode
@@ -55,6 +56,11 @@ def _fix(obj: BaseModel, ctx: CheckContext, modes: Mapping[str, CheckMode]) -> t
 
         def linked(text: str) -> str:
             if text in from_code:
+                return text
+            return by_part(text, blocks_in(text), in_prose)  # a block of code is changed by nobody but its writer
+
+        def in_prose(text: str) -> str:
+            if not text.strip():
                 return text
             plain, unbraced = without_braces(sourced(closed(text, ctx.results), ctx.results), held)
             with_links, links = link_figures(plain, held)

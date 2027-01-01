@@ -41,7 +41,7 @@ On a [computer](computer.md) the folder also lies in `files` in the terminal, an
 
 `save_text` and `change_text` write `.md` and `.txt` by default. A project may add endings in `folder.texts`, such as `.html`, `.css`, `.js`, `.py`, `.sql`, `.yaml` or `.json`. Never `.csv`, `.desktop` or a binary file: such a setting is refused. The tool names the endings it takes.
 
-A text of any other ending is read by `open_file` as it stands, not stripped as a page is, so `change_text` works on it letter for letter. In such a file only a reference to a result held in this run is filled in, such as `{p1.total}`; everything else in braces (`{color: red}`, `${name}`, `{x}`, `{{ x }}`) is kept as it is, without a refusal. A number in such braces is a typed one like any other. `.md` and `.txt` keep their strict reading.
+A text of any other ending is read by `open_file` as it stands, not stripped as a page is, so `change_text` works on it letter for letter. In such a file only a reference to a result held in this run is filled in, such as `{p1.total}`; everything else in braces (`{color: red}`, `${name}`, `{x}`, `{{ x }}`) is kept as it is, without a refusal. A number in such braces is a typed one like any other. `.md` and `.txt` keep their strict reading, except in a block of code or between backticks.
 
 Files are downloaded as they are. `?preview=true` gives their text as data, never a rendered page.
 

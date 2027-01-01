@@ -32,6 +32,10 @@ class Issue:
     """Said once: whether the writer did as told can't be checked, so it neither refuses again nor flags the answer."""
     style: bool = False
     """How it is written, not whether it holds: a reader is not told of it."""
+    near: str = ""
+    """The sentence it is about, where the whole text says more."""
+    in_code: bool = False
+    """It is about a number in a block of code, which states nothing to a reader: they are not told of it."""
 
 
 @dataclass
