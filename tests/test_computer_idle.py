@@ -77,7 +77,7 @@ async def test_a_request_renews_the_time_of_use_when_it_ends(tmp_path: Path) -> 
     import asyncio
 
     gate = asyncio.Event()
-    computers, one = setup(tmp_path, Busy(gate), used_ago=600)
+    _, one = setup(tmp_path, Busy(gate), used_ago=600)
     task = asyncio.create_task(one.ask("look"))
     await asyncio.sleep(0.01)
     one.used = time.monotonic() - 600  # as if the request had gone on for ten minutes without the computer being used
