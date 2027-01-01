@@ -222,3 +222,16 @@ def test_a_word_of_one_name_does_not_say_another(written: str, wrong: bool) -> N
                         {"name": "The Mill House", "kind": "hostel", "rooms": 9}]}, units={"rows.rooms": "count"})
     verdict = verify(Answer(summary=written), CheckContext(results=ctx.results), {"names": "send_back"})
     assert bool(verdict.refused) is wrong
+
+
+@pytest.mark.parametrize(("written", "reads", "lost"), [
+    ("Hosted in Germany ({w9.url}).", "Hosted in Germany (reference missing).", ["w9.url"]),
+    ("It is free ({w8.url}, {w9.url}).", "It is free (reference missing).", ["w8.url", "w9.url"]),
+    ("It is free ({w9.url}, {w1.url}).", "It is free (https://town.example/tickets).", ["w9.url"]),
+    ("So {w9.total} came.", "So [unresolved: w9.total] came.", ["w9.total"]),
+    ("Write `f({x})` there.", "Write `f({x})` there.", [])])
+def test_a_missing_reference_in_brackets_is_said_in_words(written: str, reads: str, lost: list[str]) -> None:
+    ctx = RunContext()
+    hold(ctx, {"url": "https://town.example/tickets"}, kind="web", source="fetch_page", outside=True)
+    done = render(written, ctx.results)
+    assert (done.text, done.unresolved) == (reads, lost)

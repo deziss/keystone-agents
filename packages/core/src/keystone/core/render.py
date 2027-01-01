@@ -15,6 +15,7 @@ from keystone.core.words import phrase
 
 _ASIDE = re.compile(r" ?\((\{[^{}\n]+\}(?:, \{[^{}\n]+\})*)\)")
 PAGED, UNRESOLVED = phrase("{file}, page {page}"), phrase("[unresolved: {}]")
+MISSING = phrase("reference missing")
 
 
 @dataclass
@@ -34,10 +35,10 @@ def _references(template: str, results: Results) -> Iterator[re.Match[str]]:
 
 def render(template: str, results: Results, display: Display = DEFAULT_DISPLAY,
            significant: int | None = None, *, nested: bool = False) -> Rendered:
-    """Replace every reference with its rendered value. One that names nothing stays visible, and one that names a list
-    or a row says which; both are in `unresolved`, so nothing is dropped silently. Braces in code that name nothing are
-    the code's own, and stay as they are. A held text may hold references too; `nested`: it is such a text, and what it
-    names goes no deeper."""
+    """Replace every reference with its rendered value. One that names nothing stays visible, in brackets of its own as
+    a missing reference, and one that names a list or a row says which; all are in `unresolved`, so nothing is dropped
+    silently. Braces in code that name nothing are the code's own, and stay as they are. A held text may hold
+    references too; `nested`: it is such a text, and what it names goes no deeper."""
     out = Rendered(text="")
     paged: set[str] = set()
     sources: set[str] = set()
@@ -71,6 +72,9 @@ def render(template: str, results: Results, display: Display = DEFAULT_DISPLAY,
         return shown
 
     template = _ASIDE.sub(lambda aside: _without_proof(aside, results, out.used), template)
+    code = code_in(template)
+    template = _ASIDE.sub(lambda aside: aside[0] if within(aside.start(1), code) else _without_missing(
+        aside, results, out.unresolved, display.say(MISSING)), template)
     wording, at = Wording(display), 0
     for match in _references(template, results):
         ref, out.text, at = match.group(1), out.text + template[at:match.start()], match.end()
@@ -93,6 +97,18 @@ def _without_proof(aside: re.Match[str], results: Results, used: list[str]) -> s
         return aside[0]
     used += [id for id in dict.fromkeys(one.result.id for one in found if one) if id not in used]
     return ""
+
+
+def _without_missing(aside: re.Match[str], results: Results, unresolved: list[str], missing: str) -> str:
+    """"Hosted in Germany ({w9.url})", where w9 is not held: the reader is told that the reference is missing, not its
+    name, which says nothing to them. Of several, those that are held stay."""
+    refs = BRACED.findall(aside[1])
+    lost = [ref for ref in refs if resolve(ref, results) is None]
+    if not lost:
+        return aside[0]
+    unresolved += lost
+    held = ", ".join(f"{{{ref}}}" for ref in refs if ref not in lost)
+    return f"{' ' if aside[0].startswith(' ') else ''}({held or missing})"
 
 
 def _its_sources(told: Rendered, results: Results) -> str:

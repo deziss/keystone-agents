@@ -49,7 +49,7 @@ cases:
 |---|---|
 | `figures: [1204]` | the answer says this value and cites the result that holds it. A number the model typed itself doesn't count (`typed: true` lets it), and neither does one that only stands in a table (`table: true` lets it): a table of everything holds the right figure whatever was asked. `within: 5` or `within: 1%` allows a difference. Options are written `{value: 1204, within: 5}` |
 | `list: {items, ordered, among}` | these names are a table's column, or all stand in the text. With `among` (every name there is), any other name in the text is wrong. That is strict: *"Station was above the line, Riverside below it"* fails, so ask for the names only |
-| `contains`, `excludes`, `matches` | words the answer must say outside its tables, words that may stand nowhere, and a regular expression. A list inside `contains` means any one of them |
+| `contains`, `excludes`, `matches` | words the answer must say, in its text or a table in it, words that may stand nowhere, and a regular expression. For names that must stand outside a table with others, use `list`. A list inside `contains` means any one of them |
 | `data: {"status.open": 2}` | fields of the structured answer |
 | `flagged`, `asks` | whether the answer carries a warning; whether the agent asked the person something first |
 | `approval: [extend_loan]` | the agent asked for a yes to these tools |

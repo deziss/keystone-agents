@@ -193,3 +193,10 @@ async def test_no_file_and_no_message_is_left(tmp_path: Path, way: str) -> None:
     assert text == "All done."
     assert "artifact.made" in made, "what it makes in the chat goes with the chat"
     assert files_in(tmp_path) == []
+
+
+async def test_words_in_a_table_of_the_answer_are_said() -> None:
+    keystone, _ = project("The states:\n\n| State | Seen |\n|---|---|\n| **Empty** | a hint |")
+    side = await Drafted.of(keystone, clerk(), ED)
+    found = await run_suite(suite({"ask": "Which states?", "expect": {"contains": ["empty"]}}), side)
+    assert found.runs[0].outcome == "passed"

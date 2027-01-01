@@ -117,10 +117,10 @@ def _listed(raw: Any, turns: Sequence[Turn]) -> Finding:
 
 
 def _words(expect: Expect, turns: Sequence[Turn]) -> Iterator[Finding]:
-    words, text = (plain("\n".join(parts)) for parts in ([t.words for t in turns], [t.text for t in turns]))
+    text = plain("\n".join(t.text for t in turns))
     for wanted in expect.contains:
         any_of = wanted if isinstance(wanted, list) else [wanted]
-        there = any(plain(w) in words for w in any_of)
+        there = any(plain(w) in text for w in any_of)
         yield Finding(check=f"says {' or '.join(map(str, any_of))}", ok=there, said="" if there else _text(turns))
     for word in expect.excludes:
         there = plain(word) in text
