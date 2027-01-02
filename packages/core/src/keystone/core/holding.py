@@ -24,7 +24,7 @@ from keystone.core.references import find_result
 from keystone.core.results import ListInfo, Result
 from keystone.core.run import RunContext
 from keystone.core.sources import outside_sources
-from keystone.core.tooling import meta_of
+from keystone.core.tooling import in_words, meta_of
 from keystone.core.units import is_number
 from keystone.core.views import SMALL_ROWS, DataToModel, as_text, model_view
 
@@ -187,7 +187,7 @@ def _held_text(ctx: RunContext, tool: BaseTool, args: dict[str, Any], message: T
     if meta_of(tool).returns == "report" or not text.strip():
         return message.model_copy(update={"content": shown})
     first = next((" ".join(v.split()) for v in args.values() if isinstance(v, str) and v.strip()), "")
-    name = meta_of(tool).origin or tool.name.replace("_", " ").capitalize()  # a reader sees it as the source
+    name = meta_of(tool).origin or in_words(tool.name).capitalize()  # a reader sees it as the source
     where = f"{name}: {first[:WHERE_CHARS]}{'…' if len(first) > WHERE_CHARS else ''}" if first else name
     result = hold(ctx, {"text": text, "from": where}, kind="text", source=tool.name, args=args)
     ctx.emit("results.held", result_id=result.id, kind=result.kind, source=tool.name)

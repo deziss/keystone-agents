@@ -112,10 +112,10 @@ What every agent has.
 | `slow` | settings |  | slow tools it does not wait for, as a list or with settings: it goes on, and reads what they bring later |
 | `slow.tools` | list of text | required | names of its tools that only read |
 | `slow.after_seconds` | number | `2` | how long a call is waited for first |
-| `mcp` | settings |  | the MCP server whose tools it has |
-| `mcp.server` | text | required | a name under `mcp:` |
-| `mcp.scopes` | list of text |  | the scopes asked of a server that sorts its tools by them |
-| `mcp.tools` | list of text |  | only these tools, by name (default: all it lists) |
+| `mcp` | settings · list of settings |  | the MCP server whose tools it has, or a list of several: then each tool is called `<server>__<tool>` |
+| `mcp[].server` | text | required | a name under `mcp:` |
+| `mcp[].scopes` | list of text |  | the scopes asked of a server that sorts its tools by them |
+| `mcp[].tools` | list of text |  | only these tools, by name (default: all it lists) |
 | `advisor` | settings |  | a stronger model it may ask in the middle of its work |
 | `advisor.model` | text | required | the model that advises, a stronger one than the agent's own |
 | `advisor.most` | whole number | `3` | how often the agent may ask it for one question |
@@ -756,11 +756,11 @@ How agents learn from their mistakes: `keystone improve`.
 | `captchas` | `person` · `ask` · `agent` | `person` | what asks for a human on a page: `person` does it, with the computer handed over; `ask`: the agent may try once the person says so; `agent`: it tries by itself, and hands over when it doesn't get through. Some sites forbid that and close accounts for it |
 | `own_choices` | true · false | `false` | each person sets for their own agents who deals with captchas, on which more sites they may type and click without asking, and which sites they leave alone. It needs `preferences:`; `captchas` here is then what counts until they choose |
 | `signs_in` | `form` · `person` · `never` | `form` | how a person gives a password or a code: `form`: they type it into your app, and it goes past the agent into the page; `person`: they take the computer in hand and type it into the page itself; `never`: what needs a sign-in is left alone, and nobody is asked for one |
-| `keep_sign_ins` | true · false | `false` | `ready` only, each person on their own: the sign-ins they keep (cookies and site storage) are sealed with the keys under `connectors: keys:` and kept on this server, outside the containers, and put into the next place they get, so that they stay signed in. Off unless set; strangers never keep any |
 | `pages` | whole number | `40` | addresses one question may open |
 | `page_chars` | whole number | `16000` | of a page, what an agent sees at once |
 | `command_s` | whole number | `300` | the longest a command of the terminal may take |
 | `idle_minutes` | number | `30` | unused for so long, it is stopped; its files stay |
+| `keep_sign_ins` | true · false | `false` | `ready` only, each person on their own: the sign-ins they keep (cookies and site storage) are sealed with the keys under `connectors: keys:` and kept on this server, outside the containers, and put into the next place they get, so that they stay signed in. Off unless set; strangers never keep any |
 | `most` | whole number | `8` | computers running at once on this server |
 
 ## context

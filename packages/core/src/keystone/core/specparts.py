@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
+from keystone.core.hashing import fingerprint
 from keystone.core.plugins import ImplSpec
 from keystone.core.principal import Effort
 from keystone.core.settings import Given, Off, Secret
@@ -168,6 +169,22 @@ class McpBinding(SpecPart):
     scopes: list[str] = Field(default_factory=list, description=(
         "the scopes asked of a server that sorts its tools by them"))
     tools: list[str] | None = Field(default=None, description="only these tools, by name (default: all it lists)")
+
+
+LONGEST_NAME = 64
+"""Characters that model providers take in a tool's name."""
+CLEAR = re.compile(r"[A-Za-z0-9-]+(_[A-Za-z0-9-]+)*")
+"""A server's name that can be told from the tool's behind the `__`."""
+
+
+def name_beside(server: str, tool: str) -> str:
+    """What an agent with several MCP servers calls a tool of one of them. It follows from these two names alone: what
+    the other servers have, or whether they answer, changes nothing."""
+    name = f"{server}__{tool}"
+    if CLEAR.fullmatch(server) and len(name) <= LONGEST_NAME:
+        return name
+    short = re.sub(r"[^A-Za-z0-9_-]+", "_", name)[:LONGEST_NAME - 9]
+    return f"{short}_{fingerprint([server, tool], 8)}"
 
 
 class AsTool(SpecPart):

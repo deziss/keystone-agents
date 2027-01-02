@@ -154,6 +154,29 @@ async def test_a_server_in_use_is_not_removed_and_the_agents_are_named() -> None
         assert not again.json()["ok"]
 
 
+async def test_an_agent_with_several_keeps_each_of_them_from_being_removed() -> None:
+    desk, keystone = Desk(), project()
+    async with running(desk.app()) as there, served(keystone) as http:
+        for name in ("travel", "hotels"):
+            await http.put(f"/mcp/servers/{name}", json={"url": f"{there}/mcp", "reads": ["flights"]})
+            await accept(http, "flights", server=name)
+        both = PLANNER | {"mcp": [{"server": "travel"}, {"server": "hotels"}]}
+        (await http.put("/agents/specs/planner", json={"spec": both})).raise_for_status()
+        assert (await http.get("/agents/specs/planner")).json()["spec"]["mcp"] == both["mcp"]
+        for name in ("travel", "hotels"):
+            assert (await http.get(f"/mcp/servers/{name}")).json()["used_by"] == ["planner"]
+            assert code(await http.delete(f"/mcp/servers/{name}")) == (409, "mcp.in_use")
+        (await http.put("/agents/specs/planner", json={"spec": PLANNER, "based_on": 1})).raise_for_status()
+        assert (await http.get("/agents/specs/planner")).json()["spec"]["mcp"] == {"server": "travel"}
+        assert (await http.delete("/mcp/servers/hotels")).status_code == 204
+
+        for wrong, where in (([{"server": "travel"}, {"server": "ours"}], "agents.planner.mcp[1]"),
+                             ([{"server": "travel"}, {"server": "travel"}], "agents.planner.mcp")):
+            said = (await http.post("/agents/specs/check", json={"name": "planner", "spec": PLANNER | {
+                "mcp": wrong}})).json()
+            assert [p["where"] for p in said["problems"]] == [where], said
+
+
 async def test_nobody_without_the_role_and_nothing_without_the_setting() -> None:
     body = {"url": "http://127.0.0.1:9/mcp"}
     async with served(project()) as http:

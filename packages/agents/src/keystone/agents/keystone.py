@@ -299,7 +299,7 @@ class Keystone(Asking, Editing):
     async def list_tools(self, team: Builder, *, refresh: bool = False) -> None:
         """List the MCP tools these versions of the agents name, and meet those of them that are elsewhere. One that
         doesn't answer keeps nobody from working."""
-        changed = await self.mcp.prepare([s.mcp for s in team.agents.values() if s.mcp], refresh=refresh)
+        changed = await self.mcp.prepare([one for s in team.agents.values() for one in s.servers], refresh=refresh)
         if (self.features.a2a and await meet(team.agents)) or changed or team.mcp_version != self.mcp.version:
             team.mcp_version = self.mcp.version
             team.forget()

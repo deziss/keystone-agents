@@ -60,9 +60,12 @@ def _beyond(document: dict[str, Any], spec: AgentSpec, keystone: Keystone) -> Fo
     given = {part for s in keystone.registry.files.values() for part in s.computer}
     if not given.issuperset(spec.computer):
         yield "computer", document["computer"], "no agent of the project's files has these parts of a computer"
-    if spec.mcp is not None and not _bound(spec.mcp, keystone):
-        yield "mcp", document["mcp"], ("no agent of the project's files reads this server with these scopes, "
-                                          "and it was not added while the app runs")
+    for i, one in enumerate(spec.servers):
+        if _bound(one, keystone):
+            continue
+        where, said = (f"mcp[{i}]", document["mcp"][i]) if len(spec.servers) > 1 else ("mcp", document["mcp"])
+        yield where, said, ("no agent of the project's files reads this server with these scopes, and "
+                            "it was not added while the app runs")
 
 
 def _code(document: dict[str, Any]) -> Found:
@@ -106,7 +109,8 @@ def _bound(asked: McpBinding, keystone: Keystone) -> bool:
     runs, for agents that are written here."""
     if asked.server in keystone.mcp.running:
         return True
-    known = [set(s.mcp.scopes) for s in keystone.registry.files.values() if s.mcp and s.mcp.server == asked.server]
+    known = [set(one.scopes) for s in keystone.registry.files.values() for one in s.servers
+             if one.server == asked.server]
     scopes = set(asked.scopes)
     return scopes in known or bool(scopes and scopes <= set().union(*known))
 

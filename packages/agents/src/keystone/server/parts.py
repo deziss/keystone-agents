@@ -91,9 +91,10 @@ def bindings(keystone: Keystone) -> Iterator[McpBinding]:
     the servers added while the app runs."""
     seen = set()
     for spec in flatten(keystone.registry.files.values()).values():
-        if spec.mcp is not None and (key := keystone.mcp.key(spec.mcp)) not in seen:
-            seen.add(key)
-            yield McpBinding(server=spec.mcp.server, scopes=sorted(spec.mcp.scopes))
+        for one in spec.servers:
+            if (key := keystone.mcp.key(one)) not in seen:
+                seen.add(key)
+                yield McpBinding(server=one.server, scopes=sorted(one.scopes))
     yield from (McpBinding(server=name) for name in sorted(keystone.mcp.running))
 
 

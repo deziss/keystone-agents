@@ -42,7 +42,8 @@ def serve(service: Annotated[Path, typer.Argument(help="A service folder holding
 
 async def _offered(ks: Keystone, server: str) -> list[BaseTool]:
     """What the server offers to the agents that use it, or to anybody where none does."""
-    bindings = [s.mcp for s in ks.agents.values() if s.mcp and s.mcp.server == server] or [McpBinding(server=server)]
+    bindings = [one for s in ks.agents.values() for one in s.servers if one.server == server] \
+        or [McpBinding(server=server)]
     async with _signed_in(ks, server) as token:
         found = [t for binding in bindings for t in await ks.mcp.offered(binding, token)]
     return list({t.name: t for t in found}.values())

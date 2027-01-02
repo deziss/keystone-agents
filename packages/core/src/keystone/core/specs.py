@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, StringConstraints, field_validator, model_validator
+from pydantic import Field, StringConstraints, TypeAdapter, field_validator, model_validator
 
 from keystone.core.features import Features
 from keystone.core.principal import Effort
@@ -61,7 +61,8 @@ class AgentSpec(SpecPart):
         "the parts of a computer it may use, one or several (default: none)"))
     slow: SlowSettings | None = Field(default=None, description=(
         "slow tools it does not wait for, as a list or with settings: it goes on, and reads what they bring later"))
-    mcp: McpBinding | None = Field(default=None, description="the MCP server whose tools it has")
+    mcp: McpBinding | list[McpBinding] | None = Field(default=None, description=(
+        "the MCP server whose tools it has, or a list of several: then each tool is called `<server>__<tool>`"))
     advisor: AdvisorSettings | None = Field(default=None, description=(
         "a stronger model it may ask in the middle of its work"))
     knowledge: list[str] = Field(default_factory=list, description="collections it may search")
@@ -116,6 +117,19 @@ class AgentSpec(SpecPart):
     def _research(cls, value: Any) -> Any:
         return switched(value)
 
+    @field_validator("mcp", mode="before")
+    @classmethod
+    def _one_or_several(cls, value: Any) -> Any:
+        """A list of one is that one. Each is read here, so that a mistake is named at its own place."""
+        if not isinstance(value, list):
+            return value if value is None else McpBinding.model_validate(value)
+        several = TypeAdapter(list[McpBinding]).validate_python(value)
+        names = [one.server for one in several]
+        if twice := sorted({name for name in names if names.count(name) > 1}):
+            raise ValueError(f"the same server twice: {', '.join(twice)}. Name it once, with all its `scopes` and "
+                             "`tools`")
+        return several if len(several) > 1 else next(iter(several), None)
+
     @field_validator("computer", mode="before")
     @classmethod
     def _one_part(cls, value: Any) -> Any:
@@ -124,6 +138,11 @@ class AgentSpec(SpecPart):
     @property
     def label(self) -> str:
         return self.labels.get("name") or self.name.replace("_", " ").title()
+
+    @property
+    def servers(self) -> list[McpBinding]:
+        """The MCP servers whose tools it has, however many `mcp` names."""
+        return self.mcp if isinstance(self.mcp, list) else [self.mcp] if self.mcp is not None else []
 
     def tool_names(self) -> list[str]:
         """The names of tools given by name (`query`, `{web_search: {...}}`)."""

@@ -216,9 +216,11 @@ def _check_names(name: str, spec: AgentSpec, known: Known, locate: Locate) -> li
                           locate(("agents", name, *where)), f"define models.{model}")
                  for where, model in models_named(spec).items()
                  if known.models is not None and model not in known.models]
-    if known.mcp_servers is not None and spec.mcp and spec.mcp.server not in known.mcp_servers:
-        problems.append(_problem("agents.unknown_mcp", f"{name}: no MCP server named '{spec.mcp.server}'",
-                                 locate(("agents", name, "mcp", "server")), f"define mcp.{spec.mcp.server}"))
+    problems += [_problem("agents.unknown_mcp", f"{name}: no MCP server named '{one.server}'",
+                          locate(("agents", name, "mcp", *([i] if len(spec.servers) > 1 else []), "server")),
+                          f"define mcp.{one.server}")
+                 for i, one in enumerate(spec.servers)
+                 if known.mcp_servers is not None and one.server not in known.mcp_servers]
     if is_prompt_file(spec.prompt) and not (known.root / str(spec.prompt)).is_file():
         problems.append(_problem("agents.prompt_missing", f"{name}: prompt file '{spec.prompt}' does not exist",
                                  locate(("agents", name, "prompt")), "create the file or fix the path"))

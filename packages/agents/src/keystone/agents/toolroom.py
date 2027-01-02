@@ -36,7 +36,7 @@ def crowded_agents(team: Builder, agents: Mapping[str, AgentSpec]) -> list[Probl
     looked at when it is built, and the log says it."""
     found: list[Problem | None] = []
     for name, spec in agents.items():
-        if not isinstance(spec, WorkerSpec | OrchestratorSpec) or spec.mcp is not None:
+        if not isinstance(spec, WorkerSpec | OrchestratorSpec) or spec.servers:
             continue
         with suppress(Exception):  # an agent that can't be built may fail in any way: that is said elsewhere
             library = team.library(spec)

@@ -26,7 +26,7 @@ from keystone.core.holding import heard, hold, refused, view_of
 from keystone.core.http import bearer, status_of
 from keystone.core.results import ListInfo
 from keystone.core.run import RunContext, current
-from keystone.core.specparts import McpBinding
+from keystone.core.specparts import McpBinding, name_beside
 from keystone.core.tooling import with_meta
 from keystone.mcp.accepted import Accepted
 from keystone.mcp.away import Away, AwayError, away
@@ -205,14 +205,17 @@ def _not_done(ctx: RunContext, name: str, exc: ToolException | ConnectorError, s
 
 
 def keystone_tool(inner: BaseTool, binding: McpBinding, config: McpServerConfig, gate: Gate,
-                  keeper: Keeper | None = None) -> BaseTool:
-    """An adapter tool as a keystone data tool: it holds what comes back and answers with the view."""
+                  keeper: Keeper | None = None, *, beside: bool = False) -> BaseTool:
+    """An adapter tool as a keystone data tool: it holds what comes back and answers with the view. `beside`: for an
+    agent with several servers, which calls it by its server's name too. What is set for the server (`reads`, `keep`)
+    and what is accepted go by the name the server gives it."""
     server = binding.server
     metadata = dict(inner.metadata or {})
     facts: ToolFacts = facts_from(metadata.get("_meta")) if config.trusted else ToolFacts()
     outside = not config.trusted or facts.outside
-    name = inner.name
-    reads = _only_reads(name, metadata, config)
+    theirs, longer = inner.name, name_beside(server, inner.name)
+    name = longer if beside else theirs
+    reads = _only_reads(theirs, metadata, config)
     described = config.trusted and has_facts(metadata.get("_meta"))
     call = getattr(inner, "coroutine", None)
     if call is None:
@@ -227,15 +230,15 @@ def keystone_tool(inner: BaseTool, binding: McpBinding, config: McpServerConfig,
             return await read_whole(one, args, _paging(facts, args) if config.whole_lists else None, config.max_rows)
 
         async def kept() -> View:
-            if keeper is None or facts.risk != "read" or not keeper.kept.keeps(name):
+            if keeper is None or facts.risk != "read" or not keeper.kept.keeps(theirs):
                 return await read()
-            return await keeper.read(runtime, read, config.partition, sorted(binding.scopes), name, args)
+            return await keeper.read(runtime, read, config.partition, sorted(binding.scopes), theirs, args)
 
         if not (reads and described):
             return await read()
         if not config.once:
             return await kept()
-        key = json.dumps([server, sorted(binding.scopes), name, args], sort_keys=True, default=str)
+        key = json.dumps([server, sorted(binding.scopes), theirs, args], sort_keys=True, default=str)
         return await once(current(runtime), key, kept)
 
     async def run(runtime: Annotated[Any, InjectedToolArg()] = None, **args: Any) -> tuple[str, dict[str, Any]]:
@@ -260,7 +263,7 @@ def keystone_tool(inner: BaseTool, binding: McpBinding, config: McpServerConfig,
     return with_meta(made, kind=facts.kind, scope=facts.scope, risk=facts.risk if reads else "write",
                      whole=facts.whole, holds=True, outside=outside,
                      repeatable=config.trusted and metadata.get("idempotentHint") is True, units=facts.units,
-                     meanings=facts.meanings)
+                     meanings=facts.meanings, also=(theirs if beside else longer,))
 
 
 class McpClient:
@@ -278,6 +281,7 @@ class McpClient:
         self._keepers = {name: Keeper(KeptReads(name, c.keep, self.root))
                          for name, c in self.servers.items() if c.keep}
         self._listed: dict[Key, list[BaseTool]] = {}
+        """What agents may have of each, as the server gives it: `tools` makes it an agent's."""
         self.away = Away()
         self._gates = {name: Gate(c.max_parallel) for name, c in self.servers.items()}
         self._lock = asyncio.Lock()
@@ -328,7 +332,7 @@ class McpClient:
                         raise
                     self.away.note(key, exc)
                     known = binding.server in self.accepted.read()
-                    self._listed.setdefault(key, self._made(binding, self._as_accepted(binding) if known else []))
+                    self._listed.setdefault(key, self._as_accepted(binding) if known else [])
         return self.away.any_back()
 
     async def _list(self, binding: McpBinding) -> None:
@@ -342,12 +346,13 @@ class McpClient:
             if binding.server in self.servers:
                 await self._list(binding)
             return
-        self._listed[self.key(binding)] = self._made(binding, found)
+        self._listed[self.key(binding)] = found
         self.away.returned(self.key(binding))
 
-    def _made(self, binding: McpBinding, found: list[BaseTool]) -> list[BaseTool]:
+    def _made(self, binding: McpBinding, found: list[BaseTool], *, beside: bool = False) -> list[BaseTool]:
         config, server = self.server(binding.server), binding.server
-        return [keystone_tool(t, binding, config, self._gates[server], self._keepers.get(server)) for t in found]
+        keeper = self._keepers.get(server)
+        return [keystone_tool(t, binding, config, self._gates[server], keeper, beside=beside) for t in found]
 
     def as_agents_have_them(self, server: str, tools: list[BaseTool]) -> list[BaseTool]:
         """What a server offers, accepted or not, as an agent would have it: whether it reads, and waits for a yes."""
@@ -407,10 +412,12 @@ class McpClient:
         raise ConfigError(f"mcp.{server}.keep: the server has no tool '{name}'",
                           fix="name the tool whose answer changes when its data does")
 
-    def tools(self, binding: McpBinding) -> list[BaseTool]:
+    def tools(self, binding: McpBinding, *, beside: bool = False) -> list[BaseTool]:
+        """A server's tools for an agent. `beside`: one that has other servers too."""
         listed = self._listed.get(self.key(binding))
         if listed is None:
             raise ConfigError(f"MCP tools for '{binding.server}' {list(binding.scopes)} were not listed yet",
                               fix="await McpClient.prepare(...) (Keystone does this before each question)")
         wanted = set(binding.tools) if binding.tools is not None else None
-        return [t for t in listed if wanted is None or t.name in wanted]
+        found = [t for t in listed if wanted is None or t.name in wanted]
+        return self._made(binding, found, beside=beside) if found else []  # one that is gone has no settings

@@ -174,7 +174,7 @@ class RunningServers:
         book = self.keystone.registry
         aside = {n: v.spec for n, v in book.edits.items() if n in book.aside and v.spec is not None}
         return sorted({n for agents in (self.keystone.agents, aside) for n, spec in agents.items()
-                       if spec.mcp is not None and spec.mcp.server == name})
+                       if any(one.server == name for one in spec.servers)})
 
     # changing them
 

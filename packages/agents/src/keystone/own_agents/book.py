@@ -20,7 +20,7 @@ from keystone.core.principal import Principal, thread_key
 from keystone.core.project import settings_of
 from keystone.core.results import utcnow
 from keystone.core.run import RunContext
-from keystone.core.specparts import FileTool
+from keystone.core.specparts import FileTool, name_beside
 from keystone.core.specs import AgentSpec, OrchestratorSpec
 from keystone.core.standing import StandingAgent
 from keystone.core.state import ENTRY, REMOVED, SPEAKS_AS, WITHHELD, add_own_words
@@ -548,9 +548,10 @@ def own_agent_problems(keystone: Keystone) -> list[Problem]:
                                 f"name one of: {', '.join(sorted(keystone.agents))}")]
     spec, depths = keystone.agents[entry], keystone.builder.depths
     # a server's tools are listed when the first question comes; until then they are those the project names
-    served, spec = spec.mcp, spec.model_copy(update={"mcp": None})
-    there = {*(_choices(keystone, spec) if config.ready else ()), *(served.tools or () if served else ())}
-    unsure = served is not None and served.tools is None
+    served, spec = spec.servers, spec.model_copy(update={"mcp": None})
+    there = {*(_choices(keystone, spec) if config.ready else ()),
+             *(name_beside(one.server, t) if len(served) > 1 else t for one in served for t in one.tools or ())}
+    unsure = any(one.tools is None for one in served)
     return [
         *(setting_problem(f"own_agents.ready.{one.name}", f"{entry} has no tool '{tool}' to give it",
                           f"use some of: {', '.join(sorted(there))}")

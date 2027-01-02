@@ -2,7 +2,7 @@
 
 What an agent can do is in its tools. keystone brings some, and takes yours: every keystone tool is a plain LangChain tool, and any LangChain tool works in keystone.
 
-**You choose them.** An agent has the tools you name under `tools:` and those of the MCP server under `mcp:`. Only a few come along by themselves, because something you switched on needs them, and each can be taken away:
+**You choose them.** An agent has the tools you name under `tools:` and those of the MCP servers under `mcp:`. Only a few come along by themselves, because something you switched on needs them, and each can be taken away:
 
 | It comes along | When | Without it |
 |---|---|---|
@@ -74,7 +74,7 @@ With `web.fetch.robots: true` a page that a site's `robots.txt` keeps from progr
         config: {loading: dispatch, searchable_tools: [search_issues, close_issue]}
 ```
 
-`dispatch` keeps the start of each prompt the same, so that it stays in the model's cache.
+`dispatch` keeps the start of each prompt the same, so that it stays in the model's cache. `searchable_tools` takes the names as the agent has them, so with [several MCP servers](#several-servers-for-one-agent) `tracker__search_issues`; the search finds a tool by its server's name too. Name only tools that are always there: a search fails when one of them is missing, as when its server was never accepted or doesn't answer. Accept the tools of such a server (below), and they stay known while it is away.
 
 ## Your own
 
@@ -176,6 +176,32 @@ keystone mcp accept tracker     # keep them as they are now, in mcp.lock.json
 ```
 
 Keep `mcp.lock.json` with the project. From then on agents get only the tools that still read the same: name, description, parameters and hints. One that changed or came later is left out, with a line in the log, until you accept it. A server that isn't in the file is used as before; if it isn't `trusted`, the log says that nobody has looked. The file can't tell you whether a description was honest the first time: read it before you accept it.
+
+### Several servers for one agent
+
+```yaml
+agents:
+  desk:
+    kind: worker
+    description: Answers from the shop and the tracker
+    mcp:
+      - {server: shop, scopes: [sales]}
+      - {server: tracker, tools: [get_issue, search]}
+    approval: [tracker__search]
+```
+
+With several, every tool is called `<server>__<tool>`: `shop__search` and `tracker__search` are two tools, and a `search` of your own under `tools:` is a third. The name follows from these two words alone, so it stays the same whatever the other servers have and whether they answer. An agent with one server has its tools under their own names, as before; a list of one is the same as that one.
+
+| By the server's own names | By the name the agent has |
+|---|---|
+| `tools:` under the agent's `mcp:`, `reads` and `keep` of the server, `mcp.lock.json` | `limits.tools`, `slow`, `labels`, `tools` of `subagents`, `searchable_tools`, tools given to [own agents](own-agents.md), `approvals.may_allow`, the pack's data dictionary, traces, events |
+
+- **What makes things stricter holds under both names.** `approval: [search]` covers the `search` of each server, and a person's rule "never `search`" too. A rule that *allows* something counts only under the exact name: another server may have a tool of the same name.
+- **When an agent gets its second server,** its tools get their longer names, and back when one is left. A run that waits for an approval goes on with the agent it began with. Look through the right column of the table then: what names a tool there has to be given the new name.
+- **One that doesn't answer** is named to the agent, which works on with the others.
+- Each server keeps its own way in: a shared key for one, [each person's account](#a-server-where-each-person-has-an-account) for another.
+- The same server can't stand in the list twice: give it all its `scopes` and `tools` in one entry.
+- A name has at most 64 characters, as model providers ask. A longer one is cut and ends in a code made of both names.
 
 ### A server added while the app runs
 

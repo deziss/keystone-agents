@@ -15,8 +15,8 @@ def mcp_problems(agents: Mapping[str, AgentSpec], client: McpClient) -> list[Pro
     installed."""
     found = []
     programs = {name: config for name, config in client.servers.items() if config.command}
-    bound = {name: spec.mcp for name, spec in agents.items() if spec.mcp and spec.mcp.server in programs}
-    for name in sorted({binding.server for binding in bound.values()}):
+    bound = [(name, one) for name, spec in agents.items() for one in spec.servers if one.server in programs]
+    for name in sorted({binding.server for _, binding in bound}):
         config = programs[name]
         folder = client.root / (config.cwd or "")
         command = config.command or ""
@@ -30,4 +30,4 @@ def mcp_problems(agents: Mapping[str, AgentSpec], client: McpClient) -> list[Pro
                                          severity="warning"))
     return found + [setting_problem(f"agents.{name}.mcp", "a server that is a program isn't told of `scopes`, so they "
                                     "would limit nothing", "name the tools the agent may have under `tools`")
-                    for name, binding in bound.items() if binding.scopes]
+                    for name, binding in bound if binding.scopes]

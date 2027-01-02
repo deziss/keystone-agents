@@ -40,7 +40,7 @@ class Drafted:
     def __init__(self, keystone: Keystone, name: str, builder: Builder, person: Principal, label: str = "") -> None:
         self.keystone, self.name, self.builder, self.person = keystone, name, builder, person
         self.label, self.display = label, keystone.display
-        self._servers = {keystone.mcp.key(s.mcp) for s in team(name, builder.agents) if s.mcp is not None}
+        self._servers = {keystone.mcp.key(one) for s in team(name, builder.agents) for one in s.servers}
 
     @classmethod
     async def of(cls, keystone: Keystone, spec: AgentSpec, person: Principal, label: str = "") -> Drafted:

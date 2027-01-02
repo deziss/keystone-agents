@@ -250,7 +250,7 @@ class Builder:
             and self.config_for(spec).glossary.define_tool else None,
             advised=spec.advisor is not None and self.features_for(spec).advisor,
             assists=spec.tool_names() if spec.role == "assistant" else None,
-            away=spec.mcp.server if spec.mcp and self.mcp and self.mcp.lacks(spec.mcp) else None,
+            away=[one.server for one in spec.servers if self.mcp.lacks(one)] if self.mcp else [],
             criteria=looked_for(spec, self.features_for(spec), self.root),
         )
 

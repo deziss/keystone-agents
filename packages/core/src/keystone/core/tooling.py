@@ -4,7 +4,7 @@ model's fields with the tool runtime injected (the runtime is never shown to the
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from typing import Annotated, Any, Literal, TypeVar
 
 from langchain.tools import ToolRuntime
@@ -110,6 +110,9 @@ class ToolMeta(Strict):
     origin: str | None = Field(default=None, description="who publishes what it returns, as a reader knows them")
     units: dict[str, str] = Field(default_factory=dict)
     meanings: dict[str, str] = Field(default_factory=dict)
+    also: tuple[str, ...] = Field(default=(), description=(
+        "other names it is known by: a tool of an MCP server is called differently in an agent with one server and in "
+        "one with several. They only ever make things stricter: `approval:` and a person's rules against it count"))
 
 
 def takes_long(tool: BaseTool, args: Mapping[str, Any]) -> bool:
@@ -122,6 +125,16 @@ def meta_of(tool: BaseTool) -> ToolMeta:
     if isinstance(found, ToolMeta):
         return found
     return ToolMeta.model_validate(found) if isinstance(found, dict) else ToolMeta()
+
+
+def among(tool: BaseTool, names: Collection[str]) -> bool:
+    """Whether one of the names means this tool, by any name it is known by."""
+    return tool.name in names or any(name in names for name in meta_of(tool).also)
+
+
+def in_words(name: str) -> str:
+    """A tool's name as people read it."""
+    return " ".join(name.replace("_", " ").split())
 
 
 def parameters_of(tool: BaseTool) -> dict[str, Any]:

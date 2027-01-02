@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Final, Literal
 
@@ -53,10 +53,11 @@ def _same(given: Any, value: str | int | float | bool) -> bool:
     return bool(given == value)
 
 
-def ruled(rules: Sequence[Rule], tool: str, args: Mapping[str, Any]) -> Rule | None:
+def ruled(rules: Sequence[Rule], tool: str, args: Mapping[str, Any], also: Collection[str] = ()) -> Rule | None:
     """The rule that counts for a call: the one that says most about its arguments, and of two the stricter. What the
-    person said in the chat can only make it stricter."""
-    fit = [r for r in rules if r.fits(tool, args)]
+    person said in the chat can only make it stricter. `also`: other names of the tool. A rule for one of these counts
+    too, unless it allows something: another server may have a tool of that name."""
+    fit = [r for r in rules if r.fits(tool, args) or (r.may != "allow" and any(r.fits(name, args) for name in also))]
     counts = max((r for r in fit if r.chat is None), key=lambda r: (len(r.where), STRICT[r.may]), default=None)
     return max((r for r in (counts, *(r for r in fit if r.chat is not None)) if r is not None),
                key=lambda r: STRICT[r.may], default=None)
