@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from keystone.core.principal import Principal, thread_key
 from keystone.core.standing import News, StandingAgent
 from keystone.core.strict import Strict
+from keystone.core.tooling import in_words
 from keystone.documents import Attachment
 from keystone.own_agents import OwnAgentError, OwnAgents, OwnDraft
 from keystone.own_agents.book import home_of
@@ -242,7 +243,7 @@ def _about_routes(app: FastAPI, keystone: Keystone, views: Views) -> None:
         return {"entry": book.entry, "most": book.config.most, "instructions_chars": book.config.instructions_chars,
                 "depths": list(keystone.builder.depths), "feeds": list(standing.feeds),
                 "works_alone": book.entry in standing.entries(),
-                "tools": [{"name": name, "label": spec.labels.get(name, name.replace("_", " ").capitalize()),
+                "tools": [{"name": name, "label": spec.labels.get(name, in_words(name).capitalize()),
                            "about": what} for name, what in book.choices().items()],
                 "ready": [one.model_dump(mode="json", exclude_unset=True) for one in book.config.ready]}
 

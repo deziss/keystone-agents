@@ -4,7 +4,7 @@ content: text on a page or in a mail may be what asked for the action, and only 
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Annotated, Any, NotRequired
 
 from langchain.agents.middleware import AgentMiddleware, AgentState, HumanInTheLoopMiddleware
@@ -21,7 +21,7 @@ from keystone.core.ruling import Rule, only_theirs, ruled
 from keystone.core.run import RunContext, current
 from keystone.core.sources import outside_sources
 from keystone.core.specs import AgentSpec
-from keystone.core.tooling import meta_of, parameters_of, writes
+from keystone.core.tooling import among, meta_of, parameters_of, writes
 from keystone.core.words import phrase
 
 ASKED_ABOUT = "keystone_asked_about"
@@ -71,14 +71,17 @@ class Approvals(HumanInTheLoopMiddleware):
     """LangChain's stop for approval, on what would really go out: references in the arguments are filled in first. A
     call with a reference that names nothing goes back to the agent, and the person is not asked."""
 
-    def __init__(self, waits: Collection[str], acting: dict[str, dict[str, Any]], ruled: Collection[str] = ()) -> None:
+    def __init__(self, waits: Collection[str], acting: dict[str, dict[str, Any]], ruled: Collection[str] = (),
+                 also: Mapping[str, Collection[str]] | None = None) -> None:
         """`waits`: the tools the person is asked about. `acting`: those that act outside the run, with the schema of
-        their arguments. `ruled`: every tool a person's standing rules can be about."""
+        their arguments. `ruled`: every tool a person's standing rules can be about. `also`: the other names
+        of a tool."""
         super().__init__(interrupt_on={name: InterruptOnConfig(
             allowed_decisions=["approve", "edit", "reject", "respond"], description=describe_action,
             when=lambda request: request.tool_call["id"] in (request.state.get(ASKED_ABOUT) or ()))
             for name in {*waits, *ruled}})
         self.waits, self.acting, self.ruled = frozenset(waits), acting, frozenset(ruled)
+        self.also = also or {}
 
     def decide(self, state: Any, runtime: Any) -> dict[str, Any] | None:
         """The last message with its references filled in, and the calls in it that wait for the person."""
@@ -112,7 +115,9 @@ class Approvals(HumanInTheLoopMiddleware):
         return await super().awrap_tool_call(request, handler)
 
     def _rule(self, call: ToolCall, ctx: RunContext) -> Rule | None:
-        return ruled(ctx.service(THEIR_RULES) or [], call["name"], call["args"]) if call["name"] in self.ruled else None
+        name = call["name"]
+        return ruled(ctx.service(THEIR_RULES) or [], name, call["args"], self.also.get(name, ())) \
+            if name in self.ruled else None
 
     def _asks(self, call: ToolCall, runtime: Any) -> bool:
         """Whether the person is asked about this call."""
@@ -139,10 +144,10 @@ def approval_middleware(spec: AgentSpec, tools: list[BaseTool], also: Sequence[s
                         ) -> list[AgentMiddleware[Any, Any, Any]]:
     """The stop before each tool that writes, or that the agent's `approval:` names, and before the tools `also`.
     `rules`: people have standing rules, which can be about any tool that isn't keystone's own."""
-    waits = [*also, *(t.name for t in tools if t.name in spec.approval or meta_of(t).approval == "required")]
+    waits = [*also, *(t.name for t in tools if among(t, spec.approval) or meta_of(t).approval == "required")]
     acting = {t.name: parameters_of(t) for t in tools if writes(t) and meta_of(t).kind != "keystone"}
     can_be_ruled = {*waits, *(t.name for t in tools if meta_of(t).kind != "keystone")} if rules else ()
     if not waits and not can_be_ruled:
         return []
-    stops = Approvals(waits, acting, can_be_ruled)
+    stops = Approvals(waits, acting, can_be_ruled, {t.name: meta_of(t).also for t in tools})
     return [stops, Decides(stops)]  # after the model the last one works first

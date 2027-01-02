@@ -14,6 +14,7 @@ from keystone.core.references import Resolved, is_whole, list_info, list_meaning
 from keystone.core.render import render
 from keystone.core.results import Result, Results
 from keystone.core.sources import origins
+from keystone.core.tooling import in_words
 from keystone.core.units import TIME_KINDS, is_number, split
 from keystone.core.words import phrase
 from keystone.verify.numbers import TypedFigure
@@ -171,7 +172,7 @@ class Material:
                                   for result in origins(refs, self.results)))
 
     def _source(self, result: Result) -> list[tuple[str, Any, str | None]]:
-        name = result.origin or (result.source or result.kind).replace("_", " ").strip()
+        name = result.origin or in_words(result.source or result.kind)
         read = [(self.say(READ), result.measured_at, "datetime")] if result.measured_at is not None else []
         return [(self.say(SOURCE), name[:1].upper() + name[1:], None), *read,
                 *((self.say(NOTE), self.text(caveat), None) for caveat in result.caveats)]

@@ -36,7 +36,7 @@ from keystone.core.run import RunContext
 from keystone.core.specs import AgentSpec, GraphSpec, RemoteSpec
 from keystone.core.standing import StandingError
 from keystone.core.state import add_own_words
-from keystone.core.tooling import meta_of, parameters_of, writes
+from keystone.core.tooling import in_words, meta_of, parameters_of, writes
 from keystone.mcp.sessions import sessions_for
 from keystone.tools import ResultCapture, ToolGuard
 
@@ -159,7 +159,7 @@ def _order(found: Resolved) -> str:
 
 def words_of(found: Resolved, row: str) -> str:
     names = [k for k in found.path if isinstance(k, str)]
-    said = (names[-1] if names and names != ["value"] else found.result.source or found.result.kind).replace("_", " ")
+    said = in_words(names[-1] if names and names != ["value"] else found.result.source or found.result.kind)
     meaning = found.meaning if found.meaning and len(found.meaning) <= LONGEST_MEANING else None
     return (meaning or said) + (f" of {row}" if row else "")
 

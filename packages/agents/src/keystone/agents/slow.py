@@ -30,7 +30,7 @@ from keystone.core.middleware import ToolHandler, ToolOutcome
 from keystone.core.run import RunContext, current
 from keystone.core.specs import AgentSpec
 from keystone.core.state import REMINDER_NAME, STILL_AT_WORK, question_at
-from keystone.core.tooling import Runtime, meta_of, own_tool, writes
+from keystone.core.tooling import Runtime, among, meta_of, own_tool, writes
 from keystone.rag import KNOWLEDGE_TOOLS
 from keystone.tools import build_tools
 
@@ -104,7 +104,7 @@ def slow_among(spec: AgentSpec, tools: Iterable[BaseTool]) -> dict[str, BaseTool
     """The agent's slow tools: those its settings name, and those marked slow by who made them."""
     named = set(spec.slow.tools) if spec.slow is not None else set()
     return {t.name: t for t in tools if (t.name in named or meta_of(t).slow) and may_be_slow(t)
-            and t.name not in spec.approval}
+            and not among(t, spec.approval)}
 
 
 def slow_problems(agents: Mapping[str, AgentSpec], defined: Mapping[str, Any]) -> list[Problem]:

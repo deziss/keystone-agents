@@ -13,7 +13,7 @@ from keystone.core.check import team
 from keystone.core.errors import NotFoundError
 from keystone.core.principal import Principal, public_thread
 from keystone.core.ruling import May, Rule, RuleError
-from keystone.core.tooling import meta_of, parameters_of
+from keystone.core.tooling import among, meta_of, parameters_of
 from keystone.server.capabilities import RULES, requires
 from keystone.server.config import served_agents
 from keystone.server.errors import refuse_with
@@ -48,7 +48,7 @@ def rule_routes(app: FastAPI, keystone: Keystone) -> None:
             for spec in team(entry, keystone.agents):
                 for tool in keystone.builder.tools_for(spec):
                     if meta_of(tool).kind != "keystone":
-                        waits = tool.name in spec.approval or meta_of(tool).approval == "required"
+                        waits = among(tool, spec.approval) or meta_of(tool).approval == "required"
                         found[tool.name] = (tool, waits or found.get(tool.name, (tool, False))[1])
         return found
 

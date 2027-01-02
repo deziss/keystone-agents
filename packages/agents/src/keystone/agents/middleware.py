@@ -53,7 +53,7 @@ from keystone.core.run import RunContext
 from keystone.core.specparts import SlowSettings
 from keystone.core.specs import AgentSpec, OrchestratorSpec, WorkerSpec
 from keystone.core.state import ASKED_BY_AGENT
-from keystone.core.tooling import meta_of
+from keystone.core.tooling import among, meta_of
 from keystone.models import (
     ConfiguredModels,
     FitRequest,
@@ -83,7 +83,8 @@ def middleware_of(team: Builder, spec: AgentSpec, tools: list[BaseTool]) -> list
     library = team.library(spec)
     config = team.config_for(spec)
     on = team.features_for(spec)
-    held_back = HeldBack([*spec.approval, *library.waits()], library.outside_files())
+    asked = [t.name for t in tools if among(t, spec.approval)]
+    held_back = HeldBack([*spec.approval, *asked, *library.waits()], library.outside_files())
     frame = RunFrame(spec, team.authored(spec), small_list_rows=config.small_list_rows)
     stack: list[Any] = [frame, Bounds(spec, team.spending), held_back,
                         *_slow(spec, on, tools), SameAgain(tools), ToolGuard(), *_proves(tools)]
