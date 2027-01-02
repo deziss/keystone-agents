@@ -18,9 +18,10 @@ from keystone.computer.computers import Computer, Computers
 from keystone.computer.config import ComputerConfig
 from keystone.computer.machine import ComputerRefusedError, Machine
 from keystone.computer.net import Net
-from keystone.core.addresses import GivenAddresses
+from keystone.core.addresses import GivenAddresses, safe_text
 from keystone.core.errors import KeystoneError, PermissionDeniedError
 from keystone.core.events import Event, subscribe
+from keystone.core.holding import hold
 from keystone.core.principal import Principal
 from keystone.core.research import ResearchSettings
 from keystone.core.run import UNATTENDED, RunContext
@@ -156,6 +157,18 @@ def test_the_front_page_of_a_site_is_opened_without_being_given() -> None:
                     "https://airline.example:8443/"):
         with pytest.raises(KeystoneError, match="isn't one you were given"):
             given.found(refused)
+
+
+def test_a_front_page_that_was_read_can_be_cited_and_nothing_else_of_its_site() -> None:
+    ctx = RunContext()
+    front = "https://www.airline.example"
+    assert front not in GivenAddresses(ctx)
+    hold(ctx, {"url": front, "title": "Airline", "passages": []}, kind="web", source="fetch_page", args={"url": front})
+    given = GivenAddresses(ctx)
+    for cited in (f"The price is on the front page ({front}).", f"See {front}/.", f"[Airline]({front})"):
+        assert safe_text(cited, given, answer=True) == (cited, [])
+    for own in (f"{front}/?for=ana", f"{front}/ana", "https://ana.airline.example", "https://other.example"):
+        assert safe_text(f"See {own}.", given, answer=True) == ("See [address removed].", [own])
 
 
 async def test_a_search_whose_engines_were_silent_has_failed(monkeypatch: pytest.MonkeyPatch) -> None:
