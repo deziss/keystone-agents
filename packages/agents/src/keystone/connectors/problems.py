@@ -64,7 +64,7 @@ def _not_accepted(keystone: Keystone, servers: Collection[str]) -> list[Problem]
 
 
 def _uses(name: str, agents: Mapping[str, AgentSpec]) -> bool:
-    return any(spec.mcp is not None and spec.mcp.server == name for spec in agents.values())
+    return any(one.server == name for spec in agents.values() for one in spec.servers)
 
 
 def _unserved(keystone: Keystone, providers: list[Connector]) -> list[Problem]:

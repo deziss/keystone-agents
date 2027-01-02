@@ -118,7 +118,7 @@ WATCHED = " So does what has to be watched."
 """What an assistant does with work, by the tool it has for it."""
 
 
-AWAY = ("The tools of '{server}' can't be reached at the moment, so you don't have them. Where a request needs them, "
+AWAY = ("The tools of {servers} can't be reached at the moment, so you don't have them. Where a request needs them, "
         "say that plainly instead of answering without them.")
 
 
@@ -144,8 +144,8 @@ class PromptParts:
     """For a person's one assistant: the tools it has."""
     criteria: list[str] = field(default_factory=list)
     """What somebody else checks the answer for."""
-    away: str | None = None
-    """The MCP server it lacks the tools of, since that doesn't answer."""
+    away: list[str] = field(default_factory=list)
+    """The MCP servers it lacks the tools of, since they don't answer."""
 
     def authored(self) -> list[str]:
         """What the project itself wrote in it: the numbers of its rules ("take off 15 minutes") are given ones."""
@@ -179,7 +179,7 @@ def assemble(parts: PromptParts) -> str:
     if parts.definitions:
         sections.append("Definitions:\n\n" + "\n\n".join(f"## {h}\n{t.strip()}" for h, t in parts.definitions.items()))
     if parts.away:
-        sections.append(AWAY.format(server=parts.away))
+        sections.append(AWAY.format(servers=" and ".join(f"'{name}'" for name in parts.away)))
     if parts.term_index:
         sections.append(f"Terms with set meanings here (look one up with define): {parts.term_index}")
     if parts.advised:

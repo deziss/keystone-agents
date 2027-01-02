@@ -69,7 +69,7 @@ class Editing:
     async def _unbuildable(self, spec: AgentSpec, agents: Mapping[str, AgentSpec]) -> list[Problem]:
         """Why the agent can't be made: what only shows when it is, before a person's question finds it."""
         try:
-            await self.mcp.prepare([spec.mcp] if spec.mcp else [], strict=True)
+            await self.mcp.prepare(spec.servers, strict=True)
             await asyncio.to_thread(self.builder.edition(dict(agents)).compiled, spec)
         except Exception as exc:
             return [Problem(code="agents.unbuildable", message=f"{spec.name} can't be made: {described(exc)}",

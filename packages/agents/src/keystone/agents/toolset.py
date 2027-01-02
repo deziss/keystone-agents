@@ -23,6 +23,7 @@ from keystone.artifacts import ARTIFACT_TOOLS, make_artifact_tool
 from keystone.artifacts.tool import NAME as MAKE_ARTIFACT
 from keystone.context import read_back_tool, recall_tool
 from keystone.core.specs import AgentSpec, OrchestratorSpec
+from keystone.core.tooling import among
 from keystone.media.kinds import MEDIA_TOOLS
 from keystone.rag import KNOWLEDGE_TOOLS, read_document_tool, readable, search_docs_tool
 from keystone.rag.reading import NAME as READ_DOCUMENT
@@ -75,7 +76,8 @@ def named(spec: AgentSpec) -> set[str]:
 def tools_of(team: Builder, spec: AgentSpec) -> list[BaseTool]:
     on = team.features_for(spec)
     off = {name for feature, names in SWITCHED.items() if not getattr(on, feature) for name in names}
-    served = team.mcp.tools(spec.mcp) if spec.mcp and team.mcp else []
+    several = len(spec.servers) > 1
+    served = [t for one in spec.servers for t in team.mcp.tools(one, beside=several)] if team.mcp else []
     made = _made(team, spec, named(spec) - off - set(team.defined_tools))
     defined = {**made, **team.defined_tools}
     elsewhere = {t.name for t in served} | (FEATURE_TOOLS - {*TOOLS.names(), *defined})
@@ -107,7 +109,7 @@ def tools_of(team: Builder, spec: AgentSpec) -> list[BaseTool]:
     for extra in team.extra_tools:
         tools += list(extra(spec, team))
     tools = [t for t in tools if t.name not in off and (
-        on.approvals or (t.name not in spec.approval and meta_of(t).approval != "required"))]
+        on.approvals or (not among(t, spec.approval) and meta_of(t).approval != "required"))]
     if on.slow_tools and (slow := slow_among(spec, tools)):
         tools.append(wait_tool(slow))
     return [*tools, advisor.tool()] if (advisor := advisor_of(team, spec, tools)) is not None else tools
